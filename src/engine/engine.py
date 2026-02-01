@@ -297,6 +297,20 @@ class NYKADMSEngine:
         
         self.params = inputs
         
+        # 从输入参数创建 BundleConfig（包含GPU配置）
+        bundle_config = BundleConfig(
+            max_iter=inputs.configurable.bundle_max_iter,
+            tol=inputs.configurable.bundle_tol,
+            mu=inputs.configurable.bundle_mu,
+            bundle_size=inputs.configurable.bundle_size,
+            solver_backend=inputs.configurable.solver_backend,
+            use_gpu=inputs.configurable.solver_use_gpu,
+            gpu_id=inputs.configurable.solver_gpu_id,
+        )
+        
+        # 重新创建求解器以应用GPU配置
+        self.solver = ProximalBundleMethod(bundle_config)
+        
         if self.config.verbose:
             print(f"[NYK-ADMS] 已加载输入参数:")
             print(f"  - 规划期限: {inputs.fixed.H} 月")
@@ -340,6 +354,7 @@ class NYKADMSEngine:
         self,
         state: State,
         w: Optional[float] = None,
+        callback: Optional[callable] = None,
     ) -> SolverResult:
         """
         求解当前状态的最优决策
@@ -347,6 +362,7 @@ class NYKADMSEngine:
         Args:
             state: 当前状态 S_t
             w: 风险偏好权重（可选，若不提供则使用网格搜索）
+            callback: 可选的回调函数，用于网格搜索时每个w值的回调
             
         Returns:
             SolverResult: 求解结果
@@ -361,6 +377,17 @@ class NYKADMSEngine:
         # 确定权重
         if w is None:
             if self.config.use_grid_search:
+                # 创建包含GPU配置的BundleConfig
+                bundle_config = BundleConfig(
+                    max_iter=self.params.configurable.bundle_max_iter,
+                    tol=self.params.configurable.bundle_tol,
+                    mu=self.params.configurable.bundle_mu,
+                    bundle_size=self.params.configurable.bundle_size,
+                    solver_backend=self.params.configurable.solver_backend,
+                    use_gpu=self.params.configurable.solver_use_gpu,
+                    gpu_id=self.params.configurable.solver_gpu_id,
+                )
+                
                 # 网格搜索最优 w*
                 w, result = grid_search_w(
                     state=state,
@@ -370,6 +397,8 @@ class NYKADMSEngine:
                     w_min=self.params.configurable.w_grid_min,
                     w_max=self.params.configurable.w_grid_max,
                     w_step=self.params.configurable.w_grid_step,
+                    bundle_config=bundle_config,
+                    callback=callback,
                 )
                 self.w_star = w
                 

@@ -98,16 +98,22 @@ class ChemistryState:
         days_stable: 阵容稳定天数 DaysStable_t (Eq. 10)
         win_rate_recent: 近期胜率 [0, 1]
         roster_changes: 本赛季交易次数
+        season_wins: 本赛季累计胜场数
+        season_losses: 本赛季累计负场数
     """
     streak: int = 0
     days_stable: int = 0
     win_rate_recent: float = 0.5
     roster_changes: int = 0
+    season_wins: int = 0
+    season_losses: int = 0
     
     def __post_init__(self):
         """验证参数范围"""
         assert 0.0 <= self.win_rate_recent <= 1.0, f"win_rate_recent must be in [0, 1], got {self.win_rate_recent}"
         assert self.roster_changes >= 0, f"roster_changes must be >= 0, got {self.roster_changes}"
+        assert self.season_wins >= 0, f"season_wins must be >= 0, got {self.season_wins}"
+        assert self.season_losses >= 0, f"season_losses must be >= 0, got {self.season_losses}"
 
 
 @dataclass
@@ -285,10 +291,86 @@ class State:
     
     def copy(self) -> 'State':
         """
-        创建状态的深拷贝
+        创建状态的深拷贝（优化版本）
         
         Returns:
             State: 新的状态对象
         """
         import copy
-        return copy.deepcopy(self)
+        
+        # 优化：手动复制嵌套结构以避免深度递归
+        new_roster = {}
+        for player_id, player in self.roster.items():
+            # 复制 PlayerState（dataclass）
+            new_roster[player_id] = PlayerState(
+                player_id=player.player_id,
+                name=player.name,
+                position=player.position,
+                age=player.age,
+                experience=player.experience,
+                pps=player.pps,
+                potential=player.potential,
+                durability=player.durability,
+                salary=player.salary,
+                remaining_years=player.remaining_years,
+                contract_type=player.contract_type,
+                is_injured=player.is_injured,
+                injury_severity=player.injury_severity,
+                offense=player.offense,
+                impact=player.impact,
+                playmaking=player.playmaking,
+                defense=player.defense,
+                rebounding=player.rebounding,
+                athleticism=player.athleticism,
+                brand=player.brand,
+                expected_minutes=player.expected_minutes
+            )
+        
+        # 复制其他状态（使用 dataclass 的 replace 或手动构造）
+        new_chemistry = ChemistryState(
+            streak=self.chemistry.streak,
+            days_stable=self.chemistry.days_stable,
+            win_rate_recent=self.chemistry.win_rate_recent,
+            roster_changes=self.chemistry.roster_changes,
+            season_wins=self.chemistry.season_wins,
+            season_losses=self.chemistry.season_losses
+        )
+        
+        new_dead_money = [
+            DeadMoneyItem(annual_hit=item.annual_hit, months_remaining=item.months_remaining)
+            for item in self.finance.dead_money
+        ]
+        
+        new_finance = FinancialState(
+            cash=self.finance.cash,
+            debt=self.finance.debt,
+            cumulative_profit=self.finance.cumulative_profit,
+            dead_money=new_dead_money,
+            salary_cap=self.finance.salary_cap,
+            luxury_tax_threshold=self.finance.luxury_tax_threshold,
+            apron=self.finance.apron
+        )
+        
+        new_market = MarketState(
+            tv_revenue=self.market.tv_revenue,
+            fan_satisfaction=self.market.fan_satisfaction,
+            market_saturation=self.market.market_saturation,
+            brand_value=self.market.brand_value
+        )
+        
+        # 复制 numpy 数组
+        new_uncertainty = UncertaintyEstimates(
+            mu_hat=self.uncertainty.mu_hat.copy(),
+            sigma_hat=self.uncertainty.sigma_hat.copy(),
+            rho_mu=self.uncertainty.rho_mu.copy(),
+            rho_sigma=self.uncertainty.rho_sigma.copy()
+        )
+        
+        return State(
+            t=self.t,
+            roster=new_roster,
+            chemistry=new_chemistry,
+            finance=new_finance,
+            market=new_market,
+            uncertainty=new_uncertainty
+        )

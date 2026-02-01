@@ -9,7 +9,6 @@
 
 输出:
     - reports/acquisition_strategy.json
-    - reports/acquisition_strategy.html (US2)
 """
 
 import argparse
@@ -118,16 +117,8 @@ def run_acquisition_strategy(
     if verbose:
         print(f"[INFO] JSON 报告已保存: {json_path}")
     
-    # 生成 HTML 报告 (T025)
-    html_path = output_dir / "acquisition_strategy.html"
-    save_strategy_report(report, html_path, format="html")
-    
-    if verbose:
-        print(f"[INFO] HTML 报告已保存: {html_path}")
-    
     return {
         "report_json": str(json_path),
-        "report_html": str(html_path),  # T025: HTML 报告已启用
         "decisions": report.decisions.to_dict(),
         "impacts": {
             "profit_delta": report.financial_impact.get("profit_delta", 0.0),
@@ -172,8 +163,7 @@ def main():
         print("NYK-ADMS 球员获取策略 - 运行完成")
         print("=" * 60)
         print(f"JSON 报告: {result['report_json']}")
-        if result['report_html']:
-            print(f"HTML 报告: {result['report_html']}")
+
         print(f"\n决策摘要:")
         decisions = result['decisions']
         print(f"  - y_star: {decisions.get('y_star', 'N/A')}")

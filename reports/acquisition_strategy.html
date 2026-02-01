@@ -1,0 +1,385 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>球员获取策略决策报告</title>
+    <style>
+        body {
+            font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+        h1 {
+            color: #1e3a8a;
+            border-bottom: 3px solid #3b82f6;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #2563eb;
+            margin-top: 30px;
+            border-bottom: 2px solid #93c5fd;
+            padding-bottom: 5px;
+        }
+        .report-header {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .section {
+            background-color: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th {
+            background-color: #3b82f6;
+            color: white;
+            padding: 12px;
+            text-align: left;
+            font-weight: bold;
+        }
+        td {
+            padding: 10px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        tr:hover {
+            background-color: #f3f4f6;
+        }
+        .metric-value {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #1e3a8a;
+        }
+        .positive {
+            color: #059669;
+        }
+        .negative {
+            color: #dc2626;
+        }
+        .footer {
+            text-align: center;
+            color: #6b7280;
+            margin-top: 40px;
+            font-size: 0.9em;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.85em;
+            font-weight: bold;
+        }
+        .status-optimal {
+            background-color: #d1fae5;
+            color: #065f46;
+        }
+        .status-infeasible {
+            background-color: #fee2e2;
+            color: #991b1b;
+        }
+    </style>
+</head>
+<body>
+    <div class="report-header">
+        <h1>🏀 球员获取策略决策报告</h1>
+        <p><strong>生成时间：</strong>2026-02-01T22:11:08.307984</p>
+        <p><strong>求解状态：</strong><span class="status-badge status-optimal">OPTIMAL</span></p>
+        <p><strong>目标函数值：</strong><span class="metric-value">-14.1272</span></p>
+    </div>
+
+    <div class="section">
+        <h2>📊 决策变量</h2>
+        <table border="1" class="dataframe table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>决策变量</th>
+      <th>值</th>
+      <th>说明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>y_star (球星引进)</td>
+      <td>0.0</td>
+      <td>0=无，0.5=考虑，1=引进</td>
+    </tr>
+    <tr>
+      <td>r_rookie (新秀投入比例)</td>
+      <td>20.00%</td>
+      <td>新秀投入占比</td>
+    </tr>
+    <tr>
+      <td>n_st (交易球员数)</td>
+      <td>2</td>
+      <td>本期交易球员数量</td>
+    </tr>
+    <tr>
+      <td>n_pick_keep (保留选秀权)</td>
+      <td>2</td>
+      <td>保留的选秀权数量</td>
+    </tr>
+    <tr>
+      <td>n_pick_up (获取选秀权)</td>
+      <td>1</td>
+      <td>新获取的选秀权数量</td>
+    </tr>
+    <tr>
+      <td>y_ext (续约年限)</td>
+      <td>0</td>
+      <td>续约球员的年限</td>
+    </tr>
+    <tr>
+      <td>n_min (底薪合同数)</td>
+      <td>0</td>
+      <td>底薪合同签约数量</td>
+    </tr>
+    <tr>
+      <td>r_bonus (奖金比例)</td>
+      <td>10.00%</td>
+      <td>绩效奖金占比</td>
+    </tr>
+  </tbody>
+</table>
+    </div>
+
+    <div class="section">
+        <h2>💰 财务影响</h2>
+        <table border="1" class="dataframe table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>指标</th>
+      <th>值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>利润变化 (Δ Profit)</td>
+      <td>$-15.27M</td>
+    </tr>
+    <tr>
+      <td>工资帽使用率</td>
+      <td>127.8%</td>
+    </tr>
+    <tr>
+      <td>奢侈税风险</td>
+      <td>$0.05M</td>
+    </tr>
+    <tr>
+      <td>死钱总额</td>
+      <td>$0.00M</td>
+    </tr>
+    <tr>
+      <td>总薪资支出</td>
+      <td>$188.65M</td>
+    </tr>
+  </tbody>
+</table>
+    </div>
+
+    <div class="section">
+        <h2>🏆 竞争力影响</h2>
+        <table border="1" class="dataframe table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>指标</th>
+      <th>值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>胜场变化 (Δ Wins)</td>
+      <td>+2.3</td>
+    </tr>
+    <tr>
+      <td>饱和度变化 (Δ S_sat)</td>
+      <td>+0.000</td>
+    </tr>
+    <tr>
+      <td>球队实力变化 (Δ TS)</td>
+      <td>+0.23</td>
+    </tr>
+    <tr>
+      <td>化学反应影响</td>
+      <td>-0.10</td>
+    </tr>
+  </tbody>
+</table>
+    </div>
+
+    <div class="section">
+        <h2>👥 球员排名</h2>
+        <table border="1" class="dataframe table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>排名</th>
+      <th>球员</th>
+      <th>位置</th>
+      <th>PPS</th>
+      <th>出场时间</th>
+      <th>薪资 (M)</th>
+      <th>价值评分</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>Charlie Brown Jr</td>
+      <td>SG</td>
+      <td>52.0</td>
+      <td>20.0</td>
+      <td>$1.12M</td>
+      <td>46.43</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>Jericho Sims</td>
+      <td>C</td>
+      <td>62.0</td>
+      <td>20.0</td>
+      <td>$1.93M</td>
+      <td>32.12</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>DaQuan Jeffries</td>
+      <td>SF</td>
+      <td>55.0</td>
+      <td>20.0</td>
+      <td>$1.84M</td>
+      <td>29.89</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>Ryan Arcidiacono</td>
+      <td>PG</td>
+      <td>58.0</td>
+      <td>20.0</td>
+      <td>$2.05M</td>
+      <td>28.29</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>Precious Achiuwa</td>
+      <td>PF</td>
+      <td>68.0</td>
+      <td>20.0</td>
+      <td>$2.71M</td>
+      <td>25.09</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>Alec Burks</td>
+      <td>SG</td>
+      <td>65.0</td>
+      <td>20.0</td>
+      <td>$3.30M</td>
+      <td>19.70</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Miles McBride</td>
+      <td>PG</td>
+      <td>70.0</td>
+      <td>20.0</td>
+      <td>$4.65M</td>
+      <td>15.05</td>
+    </tr>
+    <tr>
+      <td>8</td>
+      <td>Isaiah Hartenstein</td>
+      <td>C</td>
+      <td>74.0</td>
+      <td>20.0</td>
+      <td>$7.50M</td>
+      <td>9.87</td>
+    </tr>
+    <tr>
+      <td>9</td>
+      <td>Donte DiVincenzo</td>
+      <td>SG</td>
+      <td>76.0</td>
+      <td>20.0</td>
+      <td>$11.92M</td>
+      <td>6.38</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>Mitchell Robinson</td>
+      <td>C</td>
+      <td>78.0</td>
+      <td>20.0</td>
+      <td>$14.32M</td>
+      <td>5.45</td>
+    </tr>
+    <tr>
+      <td>11</td>
+      <td>Josh Hart</td>
+      <td>SG</td>
+      <td>82.0</td>
+      <td>20.0</td>
+      <td>$18.13M</td>
+      <td>4.52</td>
+    </tr>
+    <tr>
+      <td>12</td>
+      <td>Bojan Bogdanovic</td>
+      <td>SF</td>
+      <td>72.0</td>
+      <td>20.0</td>
+      <td>$19.03M</td>
+      <td>3.78</td>
+    </tr>
+    <tr>
+      <td>13</td>
+      <td>Julius Randle</td>
+      <td>PF</td>
+      <td>88.0</td>
+      <td>20.0</td>
+      <td>$28.57M</td>
+      <td>3.08</td>
+    </tr>
+    <tr>
+      <td>14</td>
+      <td>Jalen Brunson</td>
+      <td>PG</td>
+      <td>93.0</td>
+      <td>20.0</td>
+      <td>$34.94M</td>
+      <td>2.66</td>
+    </tr>
+    <tr>
+      <td>15</td>
+      <td>OG Anunoby</td>
+      <td>SF</td>
+      <td>85.0</td>
+      <td>20.0</td>
+      <td>$36.64M</td>
+      <td>2.32</td>
+    </tr>
+  </tbody>
+</table>
+    </div>
+
+    <div class="section">
+        <h2>🔄 阵容变化</h2>
+        <p>暂无阵容变化</p>
+    </div>
+
+    <div class="footer">
+        <p>NYK-ADMS 决策引擎 | New York Knicks Automated Dynamic Management System</p>
+    </div>
+</body>
+</html>

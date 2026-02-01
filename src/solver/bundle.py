@@ -38,6 +38,9 @@ class BundleConfig:
         step_size_min: 最小步长
         step_size_max: 最大步长
         use_cvxpy: 是否使用 CVXPY 求解 QP (T026)
+        solver_backend: CVXPY后端求解器 (HIGHS, SCS, OSQP)
+        use_gpu: 是否启用GPU加速 (仅SCS支持)
+        gpu_id: GPU设备ID
     """
     max_iter: int = 100
     tol: float = 1e-4
@@ -48,6 +51,9 @@ class BundleConfig:
     step_size_min: float = 1e-6
     step_size_max: float = 1.0
     use_cvxpy: bool = True  # T026: 使用 CVXPY+HiGHS
+    solver_backend: str = "HIGHS"  # 后端求解器
+    use_gpu: bool = False  # GPU加速
+    gpu_id: int = 0  # GPU设备ID
 
 
 @dataclass
@@ -318,10 +324,24 @@ class ProximalBundleMethod:
                 
                 problem = cp.Problem(objective, constraints)
                 
-                # 使用 HiGHS 或 OSQP 求解
+                # 根据配置选择求解器
+                solver_kwargs = {"verbose": False}
+                
+                # GPU加速配置 (仅SCS支持)
+                if self.config.solver_backend == "SCS" and self.config.use_gpu:
+                    solver_kwargs["gpu"] = True
+                    solver_kwargs["use_indirect"] = False
+                
+                # 选择求解器
                 try:
-                    problem.solve(solver=cp.HIGHS, verbose=False)
+                    if self.config.solver_backend == "SCS":
+                        problem.solve(solver=cp.SCS, **solver_kwargs)
+                    elif self.config.solver_backend == "OSQP":
+                        problem.solve(solver=cp.OSQP, **solver_kwargs)
+                    else:  # HIGHS (默认)
+                        problem.solve(solver=cp.HIGHS, **solver_kwargs)
                 except Exception:
+                    # 回退到OSQP
                     problem.solve(solver=cp.OSQP, verbose=False)
                 
                 if problem.status == cp.OPTIMAL or problem.status == cp.OPTIMAL_INACCURATE:
@@ -486,6 +506,7 @@ def grid_search_w(
     verbose: bool = True,
     s_min: float = 0.48,
     enforce_competitiveness: bool = True,
+    callback: Optional[callable] = None,
 ) -> Tuple[float, SolverResult]:
     """
     网格搜索最优权重 w* (Phase 8)
@@ -503,6 +524,8 @@ def grid_search_w(
         w_step: 网格步长
         bundle_config: Bundle Method 配置
         verbose: 是否输出进度
+        callback: 可选的回调函数，在每个w值求解后调用
+                  回调签名: callback(w, result, i, n_total, metrics_dict)
         
     Returns:
         (w_star, best_result): 最优权重和对应的求解结果
@@ -516,12 +539,16 @@ def grid_search_w(
     n_total = len(w_values)
     
     if verbose:
-        logger.info(f"网格搜索: {n_total} 个 w 值, 范围 [{w_min}, {w_max}], 步长 {w_step}")
+        logger.info(f"\n{'='*100}")
+        logger.info(f"  网格搜索最优权重 w*")
+        logger.info(f"{'='*100}")
+        logger.info(f"  搜索范围:  w ∈ [{w_min:.2f}, {w_max:.2f}]")
+        logger.info(f"  网格步长:  Δw = {w_step:.4f}")
+        logger.info(f"  枚举点数:  {n_total} 个")
         if enforce_competitiveness:
-            logger.info(f"竞争力约束: S_sat >= {s_min}")
-        logger.info("-" * 100)
-        logger.info(f"{'w':>6} | {'目标函数':>12} | {'期望利润':>12} | {'CVaR':>12} | {'最差场景':>12} | {'S_sat':>8} | {'状态':>10}")
-        logger.info("-" * 100)
+            logger.info(f"  约束检查:  每个 w 值都检查所有约束")
+            logger.info(f"  竞争力阈值: S_sat >= {s_min:.4f}")
+        logger.info(f"{'='*100}")
     
     best_w = 0.5
     best_result = None
@@ -550,7 +577,11 @@ def grid_search_w(
             verbose=False,  # 内部求解不输出
         )
         
-        # 计算竞争力 S_sat (Eq. 22)
+        # ====================================================================
+        # 计算所有中间量（用于约束检查和诊断）
+        # ====================================================================
+        
+        # 1. 绩效模型中间量
         ts_raw = compute_ts_raw(state.roster)
         chem = compute_chemistry(state.chemistry)
         median_scenario = scenario_set.scenarios[scenario_set.size // 2]
@@ -566,49 +597,223 @@ def grid_search_w(
         wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
         s_sat = compute_competitiveness(wins)
         
-        # 检查竞争力可行性
-        is_feasible = s_sat >= s_min if enforce_competitiveness else True
+        # 2. 财务中间量
+        from src.models.finance import compute_total_revenue, compute_total_cost
+        revenue = compute_total_revenue(state, result.decision, wins)
+        cost = compute_total_cost(state, result.decision)
+        profit_single = revenue - cost
+        
+        # 3. 约束检查
+        total_salary = state.total_salary
+        roster_size = len(state.roster)
+        current_cash = state.finance.cash
+        current_debt = state.finance.debt
+        hard_cap = state.finance.apron  # 硬上限
+        
+        # 提取约束参数
+        roster_min = params.roster_min if hasattr(params, 'roster_min') else 14
+        roster_max = params.roster_max if hasattr(params, 'roster_max') else 15
+        c_min = params.C_min if hasattr(params, 'C_min') else 10.0
+        d_max = params.D_max if hasattr(params, 'D_max') else 500.0
+        
+        # 约束状态
+        constraint_comp = s_sat >= s_min
+        constraint_cap = total_salary <= hard_cap
+        constraint_roster = roster_min <= roster_size <= roster_max
+        constraint_cash = current_cash >= c_min
+        constraint_debt = current_debt <= d_max
+        
+        all_constraints_met = (
+            constraint_comp and constraint_cap and constraint_roster and 
+            constraint_cash and constraint_debt
+        )
+        
+        # 检查可行性：必须满足所有约束
+        # 如果 enforce_competitiveness=True，则检查所有约束
+        # 如果 enforce_competitiveness=False，则只检查非竞争力约束
+        if enforce_competitiveness:
+            is_feasible = all_constraints_met
+        else:
+            is_feasible = constraint_cap and constraint_roster and constraint_cash and constraint_debt
         
         results.append((w, result))
         
-        # 只在可行解中选择最优 (修复 I5: 过滤违反竞争力约束的解)
+        # 只在可行解中选择最优（必须满足所有约束）
         is_new_best = is_feasible and result.objective_value > best_objective
         if is_new_best:
             best_objective = result.objective_value
             best_w = w
             best_result = result
         
+        # ====================================================================
+        # 回调函数（如果提供）- 用于紧凑日志等
+        # ====================================================================
+        if callback is not None:
+            metrics = {
+                'w': w,
+                'i': i,
+                'n_total': n_total,
+                'result': result,
+                'is_feasible': is_feasible,
+                'is_new_best': is_new_best,
+                'ts_raw': ts_raw,
+                'c_chem': chem,
+                'dro_inj': injury_dro,
+                'e_effect': staff,
+                'ts_adj': ts_adj,
+                'wins': wins,
+                's_sat': s_sat,
+                'revenue': revenue,
+                'cost': cost,
+                'profit': profit_single,
+                'constraint_comp': constraint_comp,
+                'constraint_cap': constraint_cap,
+                'constraint_roster': constraint_roster,
+                'constraint_cash': constraint_cash,
+                'constraint_debt': constraint_debt,
+                'all_constraints_met': all_constraints_met,
+                'total_salary': total_salary,
+                'roster_size': roster_size,
+                'current_cash': current_cash,
+                'current_debt': current_debt,
+                'hard_cap': hard_cap,
+                's_min': s_min,
+                'roster_min': roster_min,
+                'roster_max': roster_max,
+                'c_min': c_min,
+                'd_max': d_max,
+            }
+            callback(metrics)
+        
+        # ====================================================================
         # 每个 w 值都输出详细结果
+        # ====================================================================
         if verbose:
+            logger.info("")
+            logger.info(f"{'='*100}")
+            logger.info(f"  w = {w:.4f} ({i+1}/{n_total})")
+            logger.info(f"{'='*100}")
+            
+            # 目标函数分解
+            logger.info(f"\n【目标函数】")
+            logger.info(f"  目标函数形式: J = w×E[Profit] + (1-w)×Perf")
+            logger.info(f"  当前权重:     w = {w:.4f}")
+            logger.info(f"  期望利润:     E[Profit] = ${result.expected_profit:.4f}M")
+            logger.info(f"  CVaR值:       CVaR_{int(params.alpha*100)}%(Profit) = ${result.cvar_profit:.4f}M")
+            logger.info(f"  最差场景:     Worst-case = ${result.worst_case_profit:.4f}M")
+            logger.info(f"  目标值:       J = {result.objective_value:.4f}")
+            logger.info(f"  加权计算:     {w:.4f} × {result.expected_profit:.4f} + (1-{w:.4f}) × Perf")
+            
+            # 绩效模型中间量
+            logger.info(f"\n【绩效模型中间量】")
+            logger.info(f"  TS_raw (原始实力):      {ts_raw:.4f}")
+            logger.info(f"  C_chem (化学反应):       {chem:.4f}")
+            logger.info(f"    - 连胜/连败:            {state.chemistry.streak:+d}")
+            logger.info(f"    - 阵容稳定天数:         {state.chemistry.days_stable}天")
+            logger.info(f"    - 近期胜率:             {state.chemistry.win_rate_recent:.1%}")
+            logger.info(f"  DRO_inj (伤病风险):      {injury_dro:.4f}")
+            logger.info(f"  E_effect (教练效应):     {staff:.4f}")
+            logger.info(f"    - 教练评分:             {config.coach_effect:.2f}")
+            logger.info(f"    - 近期胜率:             {state.chemistry.win_rate_recent:.1%}")
+            logger.info(f"  → TS_adj = TS_raw × C_chem × DRO_inj × E_effect")
+            logger.info(f"  → TS_adj =                {ts_adj:.4f}")
+            logger.info(f"  → Wins = {config.a0} + {config.a1}×TS_adj")
+            logger.info(f"  → Wins =                  {wins:.2f}场 / 82场")
+            logger.info(f"  → 胜率 =                  {wins/82*100:.1f}%")
+            logger.info(f"  → S_sat =                 {s_sat:.4f}")
+            
+            # 财务模型中间量
+            logger.info(f"\n【财务模型中间量】")
+            logger.info(f"  总收入:                   ${revenue:.4f}M")
+            logger.info(f"  总成本:                   ${cost:.4f}M")
+            logger.info(f"  月度利润:                 ${profit_single:.4f}M")
+            logger.info(f"  期望利润 (场景平均):      ${result.expected_profit:.4f}M")
+            logger.info(f"  CVaR (尾部风险):          ${result.cvar_profit:.4f}M")
+            
+            # 约束满足情况
+            logger.info(f"\n【约束满足情况】")
+            comp_sym = "✓" if constraint_comp else "✗"
+            logger.info(f"  [1] 竞争力约束:  S_sat={s_sat:.4f} >= {s_min:.4f}  [{comp_sym} {'满足' if constraint_comp else '不满足'}]")
+            
+            cap_sym = "✓" if constraint_cap else "✗"
+            logger.info(f"  [2] 薪资帽约束:  总薪资=${total_salary:.2f}M <= 硬上限${hard_cap:.2f}M  [{cap_sym} {'满足' if constraint_cap else '不满足'}]")
+            
+            roster_sym = "✓" if constraint_roster else "✗"
+            logger.info(f"  [3] 阵容约束:    人数={roster_size} ∈ [{roster_min}, {roster_max}]  [{roster_sym} {'满足' if constraint_roster else '不满足'}]")
+            
+            cash_sym = "✓" if constraint_cash else "✗"
+            logger.info(f"  [4] 现金约束:    现金=${current_cash:.2f}M >= ${c_min:.2f}M  [{cash_sym} {'满足' if constraint_cash else '不满足'}]")
+            
+            debt_sym = "✓" if constraint_debt else "✗"
+            logger.info(f"  [5] 债务约束:    债务=${current_debt:.2f}M <= ${d_max:.2f}M  [{debt_sym} {'满足' if constraint_debt else '不满足'}]")
+            
+            # 总体状态
+            overall_sym = "✓" if all_constraints_met else "✗"
+            logger.info(f"\n  总体状态: [{overall_sym}] {'全部满足' if all_constraints_met else '存在违反'}")
+            
+            # 决策变量
+            d = result.decision
+            logger.info(f"\n【决策变量】")
+            logger.info(f"  票务:")
+            logger.info(f"    - 票价乘数 p_reg:       {d.ticketing.p_reg:.4f}")
+            logger.info(f"    - 季票折扣 d_sea:       {d.ticketing.d_sea:.4f}")
+            logger.info(f"    - 溢价乘数 m_prem:      {d.ticketing.m_prem:.4f}")
+            logger.info(f"  商品/赞助:")
+            logger.info(f"    - 商品价格 p_merc:      {d.merch.p_merc:.4f}")
+            logger.info(f"    - 赞助商数 n_spon:      {d.merch.n_spon}")
+            logger.info(f"    - 流媒体 r_stream:      {d.merch.r_stream:.4f}")
+            logger.info(f"  场馆:")
+            logger.info(f"    - 广告位 n_ads:         {d.venue.n_ads}")
+            logger.info(f"    - 维护预算 b_maint:     {d.venue.b_maint:.4f}")
+            logger.info(f"  引援/交易:")
+            logger.info(f"    - 明星引援 y_star:      {d.acquisition.y_star}")
+            logger.info(f"    - 新秀比例 r_rookie:    {d.acquisition.r_rookie:.4f}")
+            logger.info(f"    - 短期交易 n_st:        {d.trade.n_st}")
+            logger.info(f"  合同:")
+            logger.info(f"    - 续约年数 y_ext:       {d.contract.y_ext}")
+            logger.info(f"    - 底薪合同 n_min:       {d.contract.n_min}")
+            
+            # 状态标记
             if is_new_best:
-                status = "★新最优"
-            elif not is_feasible:
-                status = "✗不可行"
+                status = "★★★ 新最优解 ★★★"
+            elif not all_constraints_met:
+                status = "✗ 存在约束违反"
             else:
-                status = "已评估"
-            logger.info(
-                f"{w:>6.3f} | {result.objective_value:>12.4f} | "
-                f"{result.expected_profit:>10.2f}M | {result.cvar_profit:>10.2f}M | "
-                f"{result.worst_case_profit:>10.2f}M | {s_sat:>8.3f} | {status:>10}"
-            )
+                status = "✓ 可行解"
+            logger.info(f"\n  【结果】: {status}")
+            logger.info(f"{'='*100}\n")
     
     if verbose:
-        logger.info("-" * 100)
+        logger.info(f"\n{'='*100}")
+        logger.info(f"  网格搜索完成")
+        logger.info(f"{'='*100}")
         if best_result is None:
-            logger.warning(f"网格搜索完成: 未找到满足竞争力约束 (S_sat >= {s_min}) 的可行解!")
+            logger.warning(f"  ✗ 未找到满足所有约束的可行解!")
+            logger.warning(f"  违反的约束可能包括: 薪资帽、阵容大小、现金、债务、竞争力")
             # 回退到最大目标值的解（即使不可行）
             for w, result in results:
                 if result.objective_value > best_objective:
                     best_objective = result.objective_value
                     best_w = w
                     best_result = result
-            logger.warning(f"  回退到最大目标值解: w={best_w:.3f}, 目标值={best_objective:.4f}")
+            logger.warning(f"  回退到最大目标值解: w={best_w:.4f}, 目标值={best_objective:.4f}")
+            logger.warning(f"  注意: 此解违反了某些约束，需要调整参数或放宽约束")
         else:
-            logger.info(f"网格搜索完成: w*={best_w:.3f}, 最优目标值={best_objective:.4f}")
+            logger.info(f"  ★ 最优权重:    w* = {best_w:.4f}")
+            logger.info(f"  ★ 最优目标值:  J*  = {best_objective:.6f}")
+            logger.info(f"  ★ 期望利润:    E[Profit] = ${best_result.expected_profit:.4f}M")
+            logger.info(f"  ★ CVaR值:      CVaR = ${best_result.cvar_profit:.4f}M")
+            logger.info(f"  ✓ 该解满足所有约束")
+        
         # 输出最优解的决策变量
         if best_result and best_result.decision:
             d = best_result.decision
-            logger.info(f"  最优决策: 票价={d.ticketing.p_reg:.2f}, 赞助商={d.merch.n_spon}, 交易={d.trade.n_st}")
+            logger.info(f"\n  【最优决策变量】")
+            logger.info(f"    票价乘数 p_reg = {d.ticketing.p_reg:.4f}")
+            logger.info(f"    赞助商数 n_spon = {d.merch.n_spon}")
+            logger.info(f"    交易数量 n_st = {d.trade.n_st}")
+            logger.info(f"    明星引援 y_star = {d.acquisition.y_star}")
+        logger.info(f"{'='*100}\n")
     
     return best_w, best_result
 

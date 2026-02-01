@@ -1,13 +1,2 @@
-month,coach_score,win_rate_recent
-1,1.25,0.52
-2,1.25,0.54
-3,1.26,0.56
-4,1.26,0.58
-5,1.27,0.60
-6,1.27,0.58
-7,1.28,0.56
-8,1.28,0.54
-9,1.29,0.52
-10,1.29,0.54
-11,1.30,0.56
-12,1.30,0.58
+coach_id,name,score,specialty,years_experience,win_rate_career
+C01,Tom Thibodeau,1.25,defense,12,0.580

@@ -470,6 +470,18 @@ def build_all_constraints(
     Returns:
         violations: {constraint_name: violation_amount}
     """
+    # 导入性能计算函数
+    from src.models.performance import (
+        compute_ts_raw,
+        compute_chemistry,
+        compute_ts_adj,
+        compute_competitiveness,
+        compute_injury_dro,
+        compute_staff_effect,
+        wins_from_strength,
+    )
+    from src.models.finance import compute_total_revenue, compute_total_cost
+    
     violations = {}
     
     # 工资帽约束
@@ -487,10 +499,57 @@ def build_all_constraints(
     violations['roster_min'] = min_vio
     violations['roster_max'] = max_vio
     
-    # 债务约束
+    # 债务约束 (Eq. 33)
     violations['debt'] = debt_constraint(
         current_debt=state.finance.debt,
         max_debt=params.D_max,
+    )
+    
+    # 流动性约束 (Eq. 32)
+    # Cash_{t-1} + Profit_t >= C_min
+    # 计算当前期利润的期望值
+    expected_profit = np.mean(profit_scenarios)
+    current_cash = state.finance.cash + expected_profit
+    violations['liquidity'] = max(0.0, params.C_min - current_cash)
+    
+    # DSCR 约束 (Eq. 34)
+    # EBITDA_t / DebtService_t >= min_dscr
+    # 计算 EBITDA (Revenue - OPEX)
+    # 计算预期胜场数
+    ts_raw = compute_ts_raw(state.roster)
+    chem = compute_chemistry(state.chemistry)
+    injury_dro = compute_injury_dro(
+        roster=state.roster,
+        scenario_injury_rates=None,
+        ambiguity_set=ambiguity_set,
+    )
+    staff_effect = compute_staff_effect(
+        coach_score=config.coach_effect if config is not None else 1.0,
+        win_rate_recent=state.chemistry.win_rate_recent,
+    )
+    ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff_effect)
+    if config is not None:
+        wins_for_revenue = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+    else:
+        wins_for_revenue = wins_from_strength(ts_adj)
+    
+    revenue = compute_total_revenue(state, decision, wins_for_revenue)
+    opex = compute_total_cost(state, decision)
+    ebitda = revenue - opex
+    debt_service = state.finance.debt_service if hasattr(state.finance, 'debt_service') else 0.0
+    min_dscr = params.min_dscr if hasattr(params, 'min_dscr') else 1.2
+    if debt_service > 0:
+        dscr = ebitda / debt_service
+        violations['dscr'] = max(0.0, min_dscr - dscr) * debt_service
+    else:
+        violations['dscr'] = 0.0
+    
+    # 交易规则约束 (Eq. 35)
+    # TradeRules(x_t; theta_rules) = True
+    violations['trade_rules'] = trade_rules_constraint(
+        trade_decision=decision.trade,
+        current_picks=state.draft_picks if hasattr(state, 'draft_picks') else 7,
+        stepien_limit=2,
     )
     
     # 竞争力约束 - FR-A08 修复: 使用完整链路计算

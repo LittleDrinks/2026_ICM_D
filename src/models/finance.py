@@ -23,11 +23,16 @@
 
 from typing import Dict, Optional
 import numpy as np
+import logging
 
 from src.core.state import State, PlayerState
 from src.core.types import Decision, TicketingDecision, MerchDecision, VenueDecision
 from src.models.performance import compute_saturation
 from src.models.functions import f_demand, get_function
+
+# 创建专用日志记录器
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 # @formula: Eq.20 - Macro Multiplier
 # @var: M_{macro,t} (float) - 宏观经济乘数
@@ -74,6 +79,8 @@ def compute_macro_multiplier(
     
     m_macro = income_ratio * employment_factor * competition_factor
     
+    logger.debug(f"[Macro] 收入比={income_ratio:.3f}, 就业={employment_factor:.3f}, 竞争={competition_factor:.3f} → M_macro={m_macro:.3f}")
+    
     # 合理性检查
     return float(np.clip(m_macro, 0.1, 2.0))
 
@@ -109,6 +116,7 @@ def compute_star_revenue(
     """
     # Eq. 21: 论文公式
     r_star_annual = 0.0
+    player_count = 0
     
     for player in roster.values():
         # 优先使用品牌分数输入
@@ -117,10 +125,14 @@ def compute_star_revenue(
         else:
             # 回退：使用 PPS 和经验组合作为代理
             b_it = player.pps * 0.7 + player.experience * 3.0
-        r_star_annual += beta_star * (b_it / b_ref)
+        player_contribution = beta_star * (b_it / b_ref)
+        r_star_annual += player_contribution
+        player_count += 1
     
     # 转换为月度
-    return r_star_annual / 12
+    monthly_r_star = r_star_annual / 12
+    logger.debug(f"[StarRevenue] {player_count}名球员 → 年度={r_star_annual:.2f}M, 月度={monthly_r_star:.2f}M")
+    return monthly_r_star
 
 # @formula: Eq.23 - Gate Revenue
 # @var: Gate_t (float) - 门票收入
@@ -153,6 +165,7 @@ def compute_gate_revenue(
         Gate_t: 门票收入 ($M)
     """
     win_effect = 1 + win_elasticity * wins
+    logger.debug(f"[Gate] 胜场效应: wins={wins:.1f} → 乘数={win_effect:.3f}")
     
     # 需求弹性 (Eq. 23)
     demand_factor = f_demand(
@@ -164,7 +177,9 @@ def compute_gate_revenue(
     f_gate = get_function("f_gate")
     base_gate = f_gate(ticketing, market_saturation, base_revenue=base_revenue)
     
-    return base_gate * demand_factor * win_effect / 12
+    monthly_gate = base_gate * demand_factor * win_effect / 12
+    logger.debug(f"[Gate] 票价={ticketing.p_reg:.2f}, 饱和度={market_saturation:.3f}, 需求={demand_factor:.3f} → 月度={monthly_gate:.2f}M")
+    return monthly_gate
 
 # @formula: Eq.24 - Merchandise Revenue
 # @var: Merc_t (float) - 商品/赞助收入
@@ -202,7 +217,9 @@ def compute_merch_revenue(
     f_merc = get_function("f_merc")
     base_merch = f_merc(merch, market_saturation, base_revenue=base_revenue)
     
-    return base_merch * demand_factor * brand_effect / 12
+    monthly_merch = base_merch * demand_factor * brand_effect / 12
+    logger.debug(f"[Merc] 价格={merch.p_merc:.2f}, 品牌={brand_value:.2f}M, 需求={demand_factor:.3f} → 月度={monthly_merch:.2f}M")
+    return monthly_merch
 
 # @formula: Ext - Sponsor Revenue (非论文扩展)
 # @var: Sponsor_t (float) - 赞助收入扩展项
@@ -307,29 +324,34 @@ def compute_total_revenue(
     """
     # 链路修复 (FR-A01): 从 wins 计算饱和度 S_{sat}(Wins_t)
     s_sat = compute_saturation(wins)
+    logger.debug(f"[Revenue] 胜场={wins:.1f} → 饱和度 S_sat={s_sat:.4f}")
     
-    # 计算基础收入组件
+    # 计算基础收入组件 - 使用新计算的 s_sat 而非 state 中的旧值
     gate = compute_gate_revenue(
         ticketing=decision.ticketing,
-        market_saturation=state.market.market_saturation,
+        market_saturation=s_sat,  # 修复: 使用新计算的 s_sat
         fan_satisfaction=state.market.fan_satisfaction,
         wins=wins,
     )
     
     merch = compute_merch_revenue(
         merch=decision.merch,
-        market_saturation=state.market.market_saturation,
+        market_saturation=s_sat,  # 修复: 使用新计算的 s_sat
         brand_value=state.market.brand_value,
     )
+    logger.debug(f"[Revenue] 门票={gate:.2f}M, 商品={merch:.2f}M")
     
     # TV 收入（联盟分成，按月）
     tv_monthly = state.market.tv_revenue / 12
+    logger.debug(f"[Revenue] TV月收入={tv_monthly:.2f}M")
     
     # 明星收入 (Eq. 21) - 不受 M_macro * S_sat 调制
     r_star = compute_star_revenue(state.roster)
+    logger.debug(f"[Revenue] 明星收入 R_star={r_star:.2f}M")
     
     # Eq. 25: Rev_t = M_macro * S_sat * (TV + Gate + Merc) + R_star
     base_revenue = tv_monthly + gate + merch
+    logger.debug(f"[Revenue] 基础收入={base_revenue:.2f}M (TV+Gate+Merc)")
     
     # 扩展收入项 (修复 I5: 默认关闭)
     if include_extensions:
@@ -340,13 +362,16 @@ def compute_total_revenue(
         )
         venue = compute_venue_revenue(
             venue=decision.venue,
-            market_saturation=state.market.market_saturation,
+            market_saturation=s_sat,  # 修复: 使用新计算的 s_sat
         )
+        logger.debug(f"[Revenue] 扩展收入: 赞助={sponsor:.2f}M, 场馆={venue:.2f}M")
         base_revenue += sponsor + venue
     
     modulated_revenue = m_macro * s_sat * base_revenue
+    total_revenue = modulated_revenue + r_star
     
-    return modulated_revenue + r_star
+    logger.info(f"[Revenue] 总收入={total_revenue:.2f}M (调制={modulated_revenue:.2f}M + 明星={r_star:.2f}M, M_macro={m_macro:.3f})")
+    return total_revenue
 
 # @formula: Eq.26 - Salary Cost
 # @var: Cost_{sal,t} (float) - 月度薪资成本
@@ -365,7 +390,9 @@ def compute_salary_cost(
         Salary_t: 月度薪资成本 ($M)
     """
     total_salary = sum(p.salary for p in roster.values())
-    return total_salary / 12
+    monthly_salary = total_salary / 12
+    logger.debug(f"[Cost] 薪资成本: 年薪={total_salary:.2f}M → 月度={monthly_salary:.2f}M ({len(roster)}人)")
+    return monthly_salary
 
 # @formula: Eq.27 - Operating Cost
 # @var: Cost_{ops,t} (float) - 月度运营成本
@@ -392,8 +419,10 @@ def compute_operating_cost(
     """
     maintenance = base_opex * venue.b_maint
     player_cost = roster_size * per_player_cost
+    monthly_opex = (maintenance + player_cost) / 12
     
-    return (maintenance + player_cost) / 12
+    logger.debug(f"[Cost] 运营成本: 维护={maintenance:.2f}M + 球员成本={player_cost:.2f}M → 月度={monthly_opex:.2f}M")
+    return monthly_opex
 
 # @formula: Eq.26 - Luxury Tax Component
 # @var: Cost_{lux,t} (float) - 奢侈税费用
@@ -426,9 +455,11 @@ def compute_luxury_tax(
         LuxTax_t: 奢侈税 ($M/年)
     """
     if total_salary <= luxury_threshold:
+        logger.debug(f"[Cost] 奢侈税: 薪资={total_salary:.2f}M ≤ 阈值={luxury_threshold:.2f}M, 无税")
         return 0.0
     
     excess = total_salary - luxury_threshold
+    logger.debug(f"[Cost] 奢侈税: 超出={excess:.2f}M (薪资={total_salary:.2f}M - 阈值={luxury_threshold:.2f}M)")
     
     # 简化累进税：每 5M 增加一档
     brackets = [5.0, 5.0, 5.0, 5.0, float('inf')]  # 档位宽度
@@ -447,7 +478,9 @@ def compute_luxury_tax(
         tax += taxable * rate * repeater_multiplier
         remaining -= taxable
     
-    return tax / 12  # 月度
+    monthly_tax = tax / 12
+    logger.debug(f"[Cost] 奢侈税: 年度={tax:.2f}M → 月度={monthly_tax:.2f}M")
+    return monthly_tax  # 月度
 
 # @formula: Eq.26-28 - Total Cost Aggregation
 # @var: Cost_t (float) - 总成本
@@ -484,7 +517,9 @@ def compute_total_cost(
     # 债务利息（月度）
     interest = state.finance.debt * 0.05 / 12
     
-    return salary + dead_money + opex + luxury_tax + interest
+    total_cost = salary + dead_money + opex + luxury_tax + interest
+    logger.info(f"[Cost] 总成本={total_cost:.2f}M (薪资={salary:.2f}M + 死钱={dead_money:.2f}M + 运营={opex:.2f}M + 奢侈税={luxury_tax:.2f}M + 利息={interest:.2f}M)")
+    return total_cost
 
 # @formula: Profit Definition - Revenue Minus Cost
 # @var: Profit_t (float) - 月度利润
@@ -508,8 +543,12 @@ def compute_profit(
     """
     revenue = compute_total_revenue(state, decision, wins)
     cost = compute_total_cost(state, decision)
+    profit = revenue - cost
     
-    return revenue - cost
+    logger.info(f"[Profit] 利润={profit:.2f}M (收入={revenue:.2f}M - 成本={cost:.2f}M)")
+    if profit < 0:
+        logger.warning(f"[Profit] ⚠️ 亏损 {abs(profit):.2f}M")
+    return profit
 
 # @formula: Eq.29 - Terminal Value (DCF)
 # @var: Val_{long,H} (float) - 终值

@@ -55,6 +55,8 @@ class CVXPYSolverConfig:
         eps_rel: 相对容差
         warm_start: 是否启用热启动
         mip_gap: MIP 相对间隙容差
+        use_gpu: 是否启用GPU加速 (仅SCS求解器支持)
+        gpu_id: GPU设备ID (默认0)
     """
     solver: str = "HIGHS"
     verbose: bool = False
@@ -64,6 +66,8 @@ class CVXPYSolverConfig:
     eps_rel: float = 1e-8
     warm_start: bool = True
     mip_gap: float = 0.01
+    use_gpu: bool = False
+    gpu_id: int = 0
 
 
 @dataclass
@@ -160,6 +164,12 @@ class CVXPYSolverWrapper:
             kwargs["max_iters"] = self.config.max_iters
             kwargs["eps_abs"] = self.config.eps_abs
             kwargs["eps_rel"] = self.config.eps_rel
+            # GPU加速配置 (SCS支持GPU)
+            if self.config.use_gpu:
+                kwargs["gpu"] = True
+                kwargs["use_indirect"] = False  # GPU模式需要直接法
+                if self.config.verbose:
+                    print(f"[GPU] Enabling GPU acceleration on device {self.config.gpu_id}")
         elif solver_name == "OSQP":
             kwargs["max_iter"] = self.config.max_iters
             kwargs["eps_abs"] = self.config.eps_abs

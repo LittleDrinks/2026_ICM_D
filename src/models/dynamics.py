@@ -223,10 +223,13 @@ def update_potential(
     # 潜力上限部分: clip(PPS + Delta/99) 限制在 [0, 1]
     potential_ceiling = lambda_i * np.clip(pps_norm + delta_i / 99, 0.0, 1.0)
     
-    # 综合计算: 100 * (...) * I_dur
-    new_pot = 100 * (current_ability + potential_ceiling) * i_dur_next
+    # 综合计算: 归一化到 [0.5, 1.5] 倍数范围
+    # 公式: Pot_{i,t+1} = 0.5 + 1.0 * (...) * I_dur
+    # 这确保输出在 [0.5, 1.5] 范围内
+    normalized_pot = (current_ability + potential_ceiling) * i_dur_next
+    new_pot = 0.5 + 1.0 * normalized_pot  # 映射到 [0.5, 1.5]
     
-    return float(np.clip(new_pot, 0.0, 150.0))
+    return float(np.clip(new_pot, 0.5, 1.5))
 
 # @formula: Eq.11 - Durability Transition
 # @var: Dur_{i,t+1} (float) - 球员耐久度更新值
@@ -406,6 +409,10 @@ def step_state(
     if roster_changed:
         new_state.chemistry.roster_changes += 1
     
+    # 更新赛季累计胜负场数
+    new_state.chemistry.season_wins = state.chemistry.season_wins + games_won
+    new_state.chemistry.season_losses = state.chemistry.season_losses + games_lost
+    
     # 更新胜率
     total_games = games_won + games_lost
     if total_games > 0:
@@ -415,6 +422,21 @@ def step_state(
         new_state.chemistry.win_rate_recent = (
             alpha * new_win_rate + (1 - alpha) * state.chemistry.win_rate_recent
         )
+    
+    # 更新市场饱和度 (基于赛季累计胜场)
+    # 使用 performance.py 中的 compute_saturation 计算新的市场饱和度
+    from src.models.performance import compute_saturation
+    new_state.market.market_saturation = compute_saturation(wins=float(new_state.chemistry.season_wins))
+    
+    # 更新球迷满意度 (基于胜率)
+    if total_games > 0:
+        win_rate = games_won / total_games
+        # 满意度受胜率影响，使用 sigmoid 转换
+        satisfaction_delta = (win_rate - 0.5) * 0.1  # -0.05 到 +0.05
+        new_state.market.fan_satisfaction = float(np.clip(
+            state.market.fan_satisfaction + satisfaction_delta,
+            0.0, 1.0
+        ))
     
     # 更新球员属性 (Eq. 9-12) - 修复 I6: 使用外生输入
     for player_id, player in new_state.roster.items():

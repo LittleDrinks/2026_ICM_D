@@ -11,7 +11,6 @@ from typing import List, Tuple, Optional, Dict, Any, Union
 from pathlib import Path
 import json
 from datetime import datetime
-import importlib
 
 from src.core.types import Decision
 from src.solver.objective import SolverResult
@@ -231,39 +230,18 @@ def save_strategy_report(
     Args:
         report: 策略报告
         filepath: 输出文件路径
-        format: 输出格式 ('json' 或 'html')
+        format: 输出格式（仅支持 'json'）
     """
     path = Path(filepath)
     path.parent.mkdir(parents=True, exist_ok=True)
     
     if format == "json":
         content = report.to_json()
-    elif format == "html":
-        content = _render_html_report(report)
     else:
-        raise ValueError(f"不支持的格式: {format}")
+        raise ValueError(f"不支持的格式: {format}，仅支持 'json'")
     
     with open(path, 'w', encoding='utf-8') as f:
         f.write(content)
-
-# @var: StrategyReport_HTML (str) - HTML 报告模板渲染结果
-def _render_html_report(report: StrategyReport) -> str:
-    """渲染 HTML 报告 (T025 - 连接 HTML 报告生成)"""
-    # 动态导入以避免循环依赖
-    report_module = importlib.import_module('src.engine.report')
-    render_html_report = report_module.render_html_report
-    
-    # 使用临时路径生成 HTML 并返回内容
-    import tempfile
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.html', delete=False, encoding='utf-8') as tmp:
-        tmp_path = Path(tmp.name)
-    
-    try:
-        render_html_report(report, tmp_path)
-        return tmp_path.read_text(encoding='utf-8')
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
 
 
 @dataclass

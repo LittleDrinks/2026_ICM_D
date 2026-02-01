@@ -1,13 +1,2 @@
-month,maintenance_budget,ads_count
-1,2.5,45
-2,2.5,45
-3,2.6,46
-4,2.6,46
-5,2.7,47
-6,2.7,47
-7,2.8,48
-8,2.8,48
-9,2.9,49
-10,2.9,49
-11,3.0,50
-12,3.0,50
+venue_name,capacity,base_ticket_price,premium_seats,ad_slots,food_revenue_per_game_m,maintenance_cost_m
+Madison Square Garden,19812,450,4500,45,0.8,2.5

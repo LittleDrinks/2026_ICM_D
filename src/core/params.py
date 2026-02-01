@@ -117,6 +117,8 @@ class ConfigurableParameters:
     solver_verbose: bool = False   # 求解器日志
     solver_timeout: int = 3600     # 求解器超时 (秒)
     mip_gap: float = 0.01          # MIP 相对间隙容差
+    solver_use_gpu: bool = False   # 是否启用GPU加速 (仅SCS支持)
+    solver_gpu_id: int = 0         # GPU设备ID
     
     # 子问题 / 算法配置
     subproblem_max_iter: int = 100
@@ -175,7 +177,7 @@ class InitialStateParameters:
     """
     # 财务
     initial_cash: float = 50.0     # 初始现金 ($M)
-    initial_debt: float = 100.0    # 初始债务 ($M)
+    initial_debt: float = 0.0      # 初始债务 ($M)
     
     # 联盟
     cap_2026: float = 140.588      # 2025-26 工资帽 ($M)

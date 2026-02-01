@@ -195,7 +195,11 @@ def compute_scenario_perf(
     计算单个场景的绩效 Perf_t (Eq. 19)
     
     LaTeX notation:
-      Perf_t = f_perf(TS_adj,t)
+      Perf_t = S_sat,t = f_comp(Wins_t)
+    
+    修正说明 (2026-02-01):
+      使用竞争力 S_sat 作为绩效度量，直接反映球队的赢球能力。
+      S_sat 已通过 sigmoid 映射 (Eq. 22)，值域为 [0, 1]。
     
     Args:
         state: 当前状态
@@ -205,8 +209,10 @@ def compute_scenario_perf(
         ambiguity_set: DRO 模糊集 (FR-A07, 可选)
         
     Returns:
-        perf: 场景绩效值 [0, 1]
+        perf: 场景绩效值 S_sat [0, 1]
     """
+    from src.models.performance import compute_competitiveness
+    
     # 计算调整后团队强度
     ts_raw = compute_ts_raw(state.roster)
     chem = compute_chemistry(state.chemistry)
@@ -221,9 +227,12 @@ def compute_scenario_perf(
     )
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
     
-    # f_perf 映射: 归一化团队强度作为绩效
-    # 可修改：论文未给出具体形式，使用 logistic 映射
-    perf = 1.0 / (1.0 + np.exp(-0.05 * (ts_adj - 50)))
+    # 胜场预测
+    wins = wins_from_strength(ts_adj, a0=params.a0, a1=params.a1)
+    
+    # f_perf 映射: 使用竞争力 S_sat 作为绩效
+    # S_sat = K / (1 + exp(-r * (Wins - W0)))
+    perf = compute_competitiveness(wins)
     
     return float(perf)
 
@@ -255,6 +264,10 @@ def compute_cumulative_objective(
       修正为 Perf (绩效)，符合论文 Eq. 30 的"赚钱与赢球"权衡。
       CVaR 是约束条件 (Eq. 32)，不应出现在目标函数中。
     
+    归一化变换 (2026-02-01):
+      - Profit 双曲正切归一化: x' = 0.5 * [tanh(x/K) + 1], K=10
+      - Perf 改良版幂等变换: ŝ = 0.1 * s + 0.9 * s^0.4
+    
     Args:
         profit_sequence: 各期利润列表 [T] ($M)
         perf_sequence: 各期绩效列表 [T] [0, 1]
@@ -275,8 +288,23 @@ def compute_cumulative_objective(
     # Eq. 30: Σ γ^t (w·E[Profit_t] + (1-w)·Perf_t)
     for t in range(H):
         discount_factor = gamma ** t
+        
+        # 归一化变换
+        # Profit: 双曲正切归一化 x' = 0.5 * [tanh(x/K) + 1], K=10
+        K = 10.0
+        normalized_profit = 0.5 * (np.tanh(profit_sequence[t] / K) + 1.0)
+        # 缩放回货币单位 (归一化到 [0,1]，再乘以缩放因子)
+        scaled_normalized_profit = normalized_profit * perf_scale
+        
+        # Perf: 改良版幂等变换 ŝ = 0.1 * s + 0.9 * s^0.4
+        s = perf_sequence[t]
+        # 确保 s 非负（避免负数的小数次幂）
+        s = max(0.0, min(1.0, s))
+        transformed_perf = 0.1 * s + 0.9 * (s ** 0.4)
         # perf_scale 将 Perf [0,1] 映射到与 Profit ($M) 同量级
-        weighted_value = w * profit_sequence[t] + (1 - w) * (perf_sequence[t] * perf_scale)
+        scaled_perf = transformed_perf * perf_scale
+        
+        weighted_value = w * scaled_normalized_profit + (1 - w) * scaled_perf
         cumulative += discount_factor * weighted_value
     
     # 终端价值项: γ^H · Val_{long,H}
@@ -370,7 +398,29 @@ def compute_objective(
     
     # 计算加权目标: w * Profit + (1-w) * Perf (Eq. 30)
     # 使用 perf_scale 将 Perf (0-1) 映射到货币量级 (~10-50M)
-    objective = w * expected_profit + (1 - w) * (expected_perf * perf_scale)
+    #
+    # 归一化变换 (2026-02-01):
+    # - Profit 双曲正切归一化: x' = 0.5 * [tanh(x/K) + 1], K=10
+    # - Perf 改良版幂等变换: ŝ = 0.1 * s + 0.9 * s^0.4
+    #
+    # 重要说明：
+    # - 双曲正切归一化将 Profit 从 (-∞, +∞) 映射到 [0, 1]
+    # - K=10 控制饱和速度，Profit 在 [-30, 30]M 范围内基本线性
+    # - 幂等变换使低绩效值提升更明显，高绩效值平缓
+    
+    # Profit 双曲正切归一化
+    K = 10.0
+    normalized_profit = 0.5 * (np.tanh(expected_profit / K) + 1.0)
+    scaled_normalized_profit = normalized_profit * perf_scale
+    
+    # Perf 改良版幂等变换
+    s = expected_perf
+    s = max(0.0, min(1.0, s))  # 限制在 [0, 1]
+    transformed_perf = 0.1 * s + 0.9 * (s ** 0.4)
+    scaled_perf = transformed_perf * perf_scale
+    
+    # 加权组合
+    objective = w * scaled_normalized_profit + (1 - w) * scaled_perf
     
     # 终端价值 (Eq. 29) - FR-A04 修复：使用球员 NPV 和正确折现
     terminal_value = 0.0

@@ -121,7 +121,7 @@ class UserConfig:
     # =========================================================================
     cap_2026: float = 140.588   # 2025-26 薪资帽 (百万美元)
     luxury_threshold: float = 170.814  # 2025-26 奢侈税线 (百万美元)
-    apron_level: float = 189.0  # 围裙线 (第一档)
+    apron_level: float = 250.0  # 围裙线 (硬上限) - 修改为2.5亿
     cap_growth: float = 0.05    # 年均工资帽增长率
     
     # =========================================================================
@@ -161,14 +161,14 @@ class UserConfig:
     # =========================================================================
     # 十四、阵容约束
     # =========================================================================
-    roster_min: int = 14        # 最少阵容人数
-    roster_max: int = 15        # 最多阵容人数
+    roster_min: int = 13        # 最少阵容人数
+    roster_max: int = 18        # 最多阵容人数
     
     # =========================================================================
     # 十五、初始状态参数
     # =========================================================================
     initial_cash: float = 50.0        # 初始现金 (百万美元)
-    initial_debt: float = 100.0       # 初始债务 (百万美元)
+    initial_debt: float = 0.0         # 初始债务 (百万美元)
     initial_days_stable: int = 90     # 初始稳定期 (天)
     initial_streak: int = 3           # 初始连胜/连败
     initial_win_rate: float = 0.6     # 初始近期胜率
@@ -185,6 +185,8 @@ class UserConfig:
     solver_backend: str = "HIGHS"  # 后端: HIGHS, ECOS, SCS, OSQP
     solver_timeout: int = 3600     # 超时 (秒)
     mip_gap: float = 0.01          # MIP 相对间隙
+    solver_use_gpu: bool = False   # 是否启用GPU加速 (仅SCS支持)
+    solver_gpu_id: int = 0         # GPU设备ID
     
     # Bundle Method 配置 (Eq.31-34)
     bundle_max_iter: int = 100     # Bundle 最大迭代
@@ -265,6 +267,8 @@ def convert_config_to_params(config: UserConfig):
         random_seed=config.random_seed,
         solver_backend=config.solver_backend,
         solver_verbose=False,
+        solver_use_gpu=config.solver_use_gpu,
+        solver_gpu_id=config.solver_gpu_id,
         solver_timeout=config.solver_timeout,
         mip_gap=config.mip_gap,
         bundle_max_iter=config.bundle_max_iter,
@@ -451,13 +455,14 @@ def print_config_summary(config: UserConfig):
     print("\n" + "=" * 70)
 
 
-def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = True):
+def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = True, compact: bool = False):
     """运行主优化"""
     import time
     import logging
     import sys
     from src.engine import NYKADMSEngine, EngineConfig
     from src.scenarios.generator import generate_scenarios
+    from src.utils.compact_logger import CompactLogger
     
     # 设置日志 - 使用 StreamHandler 确保实时输出
     logger = logging.getLogger('NYK-ADMS')
@@ -473,9 +478,17 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     handler.setFormatter(formatter)
     logger.addHandler(handler)
     
+    # 紧凑日志器（如果启用）
+    compact_logger = None
+    if compact:
+        log_file = f"logs/compact_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+        compact_logger = CompactLogger(log_file)
+        print(f"[INFO] 紧凑模式已启用，日志输出到: {log_file}")
+    
     # 打印函数
     def log(msg):
-        print(msg, flush=True)
+        if not compact:  # 仅在非紧凑模式下打印详细日志
+            print(msg, flush=True)
     
     log("\n" + "=" * 70)
     log("  NYK-ADMS 决策引擎 - 主优化")
@@ -537,23 +550,17 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
         state.t = t
         month_start = time.time()
         
-        log(f"\n{'='*70}")
-        log(f"  第 {t+1} 月 / {n_months}")
-        log(f"{'='*70}")
+        # 月份分隔符
+        if compact_logger:
+            compact_logger.month_separator(t+1, n_months)
+        else:
+            log(f"\n{'='*70}")
+            log(f"  第 {t+1} 月 / {n_months}")
+            log(f"{'='*70}")
         
         try:
-            # 网格搜索 w
-            result = engine.solve(state, w=None)  # 网格搜索
-            results.append(result)
-            month_time = time.time() - month_start
-            
-            if not result.is_feasible:
-                log(f"  [!] 无可行解, 耗时={month_time:.1f}s")
-                continue
-            
-            d = result.decision
-            
-            # ===== 先计算绩效指标 =====
+            # ===== [步骤1] 计算约束相关指标 =====
+            # 计算当前 S_sat (完整链路)
             ts_raw = compute_ts_raw(state.roster)
             chem = compute_chemistry(state.chemistry)
             injury_rates = {pid: 0.05 for pid in state.roster.keys()}
@@ -567,105 +574,304 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
             ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
             wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
             comp = compute_competitiveness(wins, K=config.K, r=config.r, W_0=config.W0)
-            win_rate = wins / 82
             
-            # ===== 输出策略建议 =====
-            log(f"\n[1] 本月行动计划 (Month {t+1})")
-            log("=" * 70)
+            # 输出 S_sat 计算链路（仅非紧凑模式）
+            if not compact:
+                log(f"\n[步骤1] 约束检查")
+                log("-" * 70)
+                log(f"  竞争力 S_sat 计算链路:")
+                log(f"    TS_raw (原始实力)       = {ts_raw:.4f}")
+                log(f"    C_chem (化学反应)       = {chem:.4f}")
+                log(f"    DRO_inj (伤病风险)      = {injury_dro:.4f}")
+                log(f"    E_effect (教练效应)     = {staff:.4f}")
+                log(f"    → TS_adj = TS_raw × C_chem × DRO_inj × E_effect")
+                log(f"    → TS_adj                = {ts_adj:.4f}")
+                log(f"    → Wins = a0 + a1×TS_adj = {config.a0} + {config.a1}×{ts_adj:.4f} = {wins:.2f}")
+                log(f"    → S_sat = K/(1+exp(-r×(W-W0))) = {comp:.4f}")
+                
+                # 约束列表
+                log(f"\n  当前约束状态:")
+                comp_status = "✓" if comp >= config.S_min else "✗"
+                log(f"    [1] 竞争力约束:  S_sat={comp:.4f} >= {config.S_min}  [{comp_status}]")
+                
+                salary_cap_status = "✓" if state.total_salary <= state.finance.apron else "✗"
+                log(f"    [2] 薪资帽约束:  总薪资=${state.total_salary:.1f}M <= 硬上限${state.finance.apron:.1f}M  [{salary_cap_status}]")
+                
+                roster_status = "✓" if config.roster_min <= len(state.roster) <= config.roster_max else "✗"
+                log(f"    [3] 阵容约束:    人数={len(state.roster)} ∈ [{config.roster_min}, {config.roster_max}]  [{roster_status}]")
+                
+                cash_status = "✓" if state.finance.cash >= config.C_min else "✗"
+                log(f"    [4] 流动性约束:  现金=${state.finance.cash:.1f}M >= ${config.C_min}M  [{cash_status}]")
+                
+                debt_status = "✓" if state.finance.debt <= config.D_max else "✗"
+                log(f"    [5] 债务约束:    债务=${state.finance.debt:.1f}M <= ${config.D_max}M  [{debt_status}]")
+                
+                # CVaR 预算检查（简化）
+                log(f"    [6] CVaR 预算:   风险预算={config.eta}×Cap=${config.eta*state.finance.salary_cap:.1f}M")
             
-            # 票务策略
-            log(f"\n  【票务策略】")
-            if d.ticketing.p_reg >= 1.5:
-                log(f"    ▸ 激进提价: 常规票涨价 {(d.ticketing.p_reg-1)*100:.0f}%")
-                log(f"      理由: 球队竞争力强(S_sat={comp:.2f})，市场需求充足")
-            elif d.ticketing.p_reg >= 1.1:
-                log(f"    ▸ 温和提价: 常规票涨价 {(d.ticketing.p_reg-1)*100:.0f}%")
+            # ===== [步骤2] 开始网格搜索求解 =====
+            if compact_logger:
+                n_w_points = int((config.w_grid_max - config.w_grid_min) / config.w_grid_step) + 1
+                compact_logger.grid_search_header({
+                    'w_min': config.w_grid_min,
+                    'w_max': config.w_grid_max,
+                    'step': config.w_grid_step,
+                    'n_points': n_w_points,
+                    's_min': config.S_min,
+                })
+                
+                # 创建回调函数用于记录每个w值
+                def grid_callback(metrics):
+                    compact_logger.grid_point(metrics['w'], metrics['i'] + 1, metrics['n_total'])
+                    
+                    # 目标函数
+                    compact_logger.objective_compact({
+                        'w': metrics['w'],
+                        'e_profit': metrics['result'].expected_profit,
+                        'cvar': metrics['result'].cvar_profit,
+                        'worst': metrics['result'].worst_case_profit,
+                        'objective': metrics['result'].objective_value,
+                    })
+                    
+                    # 绩效模型
+                    compact_logger.performance_compact({
+                        'ts_raw': metrics['ts_raw'],
+                        'c_chem': metrics['c_chem'],
+                        'streak': state.chemistry.streak,
+                        'days': state.chemistry.days_stable,
+                        'wr': state.chemistry.win_rate_recent,
+                        'dro_inj': metrics['dro_inj'],
+                        'e_effect': metrics['e_effect'],
+                        'coach': config.coach_score,
+                        'ts_adj': metrics['ts_adj'],
+                        'wins': metrics['wins'],
+                        's_sat': metrics['s_sat'],
+                    })
+                    
+                    # 财务模型
+                    compact_logger.finance_compact({
+                        'revenue': metrics['revenue'],
+                        'cost': metrics['cost'],
+                        'profit': metrics['profit'],
+                        'e_profit': metrics['result'].expected_profit,
+                        'cvar': metrics['result'].cvar_profit,
+                    })
+                    
+                    # 约束检查
+                    compact_logger.constraints_compact({
+                        'comp': metrics['constraint_comp'],
+                        's_sat': metrics['s_sat'],
+                        's_min': metrics['s_min'],
+                        'salary': metrics['constraint_cap'],
+                        'total_salary': metrics['total_salary'],
+                        'cap': metrics['hard_cap'],
+                        'roster': metrics['constraint_roster'],
+                        'roster_size': metrics['roster_size'],
+                        'min_roster': metrics['roster_min'],
+                        'max_roster': metrics['roster_max'],
+                        'cash': metrics['constraint_cash'],
+                        'current_cash': metrics['current_cash'],
+                        'min_cash': metrics['c_min'],
+                        'debt': metrics['constraint_debt'],
+                        'current_debt': metrics['current_debt'],
+                        'max_debt': metrics['d_max'],
+                        'all_satisfied': metrics['all_constraints_met'],
+                    })
+                    
+                    # 决策变量
+                    d = metrics['result'].decision
+                    compact_logger.decision_compact({
+                        'p_reg': d.ticketing.p_reg,
+                        'd_sea': d.ticketing.d_sea,
+                        'm_prem': d.ticketing.m_prem,
+                        'p_merc': d.merch.p_merc,
+                        'n_spon': d.merch.n_spon,
+                        'r_stream': d.merch.r_stream,
+                        'n_ads': d.venue.n_ads,
+                        'b_maint': d.venue.b_maint,
+                        'y_star': 1.0 if d.acquisition.y_star else 0.0,
+                        'r_rookie': d.acquisition.r_rookie,
+                        'n_st': d.trade.n_st,
+                        'y_ext': d.contract.y_ext,
+                        'n_min': d.contract.n_min,
+                    })
+                    
+                    # 结果状态
+                    compact_logger.result_status(is_best=metrics['is_new_best'], is_feasible=metrics['is_feasible'])
             else:
-                log(f"    ▸ 维持票价: 保持当前价格水平")
+                grid_callback = None
+                log(f"\n[步骤2] 网格搜索最优权重 w*")
+                log("-" * 70)
+                log(f"  搜索范围: w ∈ [{config.w_grid_min}, {config.w_grid_max}], 步长={config.w_grid_step}")
             
-            if d.ticketing.d_sea > 0.1:
-                log(f"    ▸ 季票优惠: 提供 {d.ticketing.d_sea*100:.0f}% 折扣锁定忠实球迷")
+            # 网格搜索 w
+            result = engine.solve(state, w=None, callback=grid_callback)  # 网格搜索
+            results.append(result)
+            month_time = time.time() - month_start
             
-            if d.ticketing.m_prem >= 2.0:
-                log(f"    ▸ 溢价场次: 对阵热门球队溢价 {(d.ticketing.m_prem-1)*100:.0f}%")
+            if not result.is_feasible:
+                log(f"  [!] 无可行解, 耗时={month_time:.1f}s")
+                if compact_logger:
+                    compact_logger.info(f"月{t+1}: 无可行解")
+                continue
             
-            # 商业策略
-            log(f"\n  【商业开发】")
-            if d.merch.p_merc >= 1.5:
-                log(f"    ▸ 周边提价: 商品价格上调 {(d.merch.p_merc-1)*100:.0f}%")
-            if d.merch.n_spon > 0:
-                log(f"    ▸ 赞助拓展: 签约 {d.merch.n_spon} 个新赞助商 (预计增收 ${d.merch.n_spon * 3:.0f}M/年)")
+            d = result.decision
             
-            # 场馆策略
-            log(f"\n  【场馆运营】")
-            if d.venue.n_ads > 0:
-                log(f"    ▸ 广告位: 新增 {d.venue.n_ads} 个场馆广告位")
-            if d.venue.b_maint < 0.8:
-                log(f"    ▸ 维护预算: 削减至基准的 {d.venue.b_maint*100:.0f}% (短期节流)")
-            elif d.venue.b_maint > 1.2:
-                log(f"    ▸ 设施升级: 增加维护投入至 {d.venue.b_maint*100:.0f}% (提升体验)")
+            # ===== 紧凑模式：输出月度最优决策总结 =====
+            if compact_logger:
+                compact_logger.best_w_summary({
+                    'w_star': engine.w_star,
+                    'objective': result.objective_value,
+                    'e_profit': result.expected_profit,
+                    'cvar': result.cvar_profit,
+                    'worst': result.worst_case_profit,
+                    'ts_adj': ts_adj,
+                    'wins': wins,
+                    's_sat': comp,
+                    'decision': {
+                        'p_reg': d.ticketing.p_reg,
+                        'd_sea': d.ticketing.d_sea,
+                        'm_prem': d.ticketing.m_prem,
+                        'p_merc': d.merch.p_merc,
+                        'n_spon': d.merch.n_spon,
+                        'r_stream': d.merch.r_stream,
+                        'n_ads': d.venue.n_ads,
+                        'b_maint': d.venue.b_maint,
+                        'y_star': 1.0 if d.acquisition.y_star else 0.0,
+                        'r_rookie': d.acquisition.r_rookie,
+                        'n_st': d.trade.n_st,
+                        'y_ext': d.contract.y_ext,
+                        'n_min': d.contract.n_min,
+                    }
+                })
             
-            # 阵容策略
-            log(f"\n  【阵容管理】")
-            if d.acquisition.y_star:
-                log(f"    ▸ 球星引援: 本月积极寻求引进明星球员")
-                log(f"      触发条件: CVaR影子价格 λ_CVaR < 阈值")
-            else:
-                log(f"    ▸ 保持阵容稳定: 不进行重大引援")
-                log(f"      理由: 当前阵容竞争力充足，避免破坏化学反应")
+            # ===== [步骤6] 输出策略建议 =====（仅详细模式）
+            if not compact:
+                log(f"\n[步骤6] 本月行动计划 (Month {t+1})")
+                log("=" * 70)
+                
+                # 票务策略
+                log(f"\n  【票务策略】")
+                if d.ticketing.p_reg >= 1.5:
+                    log(f"    ▸ 激进提价: 常规票涨价 {(d.ticketing.p_reg-1)*100:.0f}%")
+                    log(f"      理由: 球队竞争力强(S_sat={comp:.2f})，市场需求充足")
+                elif d.ticketing.p_reg >= 1.1:
+                    log(f"    ▸ 温和提价: 常规票涨价 {(d.ticketing.p_reg-1)*100:.0f}%")
+                else:
+                    log(f"    ▸ 维持票价: 保持当前价格水平")
+                
+                if d.ticketing.d_sea > 0.1:
+                    log(f"    ▸ 季票优惠: 提供 {d.ticketing.d_sea*100:.0f}% 折扣锁定忠实球迷")
+                
+                if d.ticketing.m_prem >= 2.0:
+                    log(f"    ▸ 溢价场次: 对阵热门球队溢价 {(d.ticketing.m_prem-1)*100:.0f}%")
+                
+                # 商业策略
+                log(f"\n  【商业开发】")
+                if d.merch.p_merc >= 1.5:
+                    log(f"    ▸ 周边提价: 商品价格上调 {(d.merch.p_merc-1)*100:.0f}%")
+                if d.merch.n_spon > 0:
+                    log(f"    ▸ 赞助拓展: 签约 {d.merch.n_spon} 个新赞助商 (预计增收 ${d.merch.n_spon * 3:.0f}M/年)")
+                
+                # 场馆策略
+                log(f"\n  【场馆运营】")
+                if d.venue.n_ads > 0:
+                    log(f"    ▸ 广告位: 新增 {d.venue.n_ads} 个场馆广告位")
+                if d.venue.b_maint < 0.8:
+                    log(f"    ▸ 维护预算: 削减至基准的 {d.venue.b_maint*100:.0f}% (短期节流)")
+                elif d.venue.b_maint > 1.2:
+                    log(f"    ▸ 设施升级: 增加维护投入至 {d.venue.b_maint*100:.0f}% (提升体验)")
+                
+                # 阵容策略
+                log(f"\n  【阵容管理】")
+                if d.acquisition.y_star:
+                    log(f"    ▸ 球星引援: 本月积极寻求引进明星球员")
+                    log(f"      触发条件: CVaR影子价格 λ_CVaR < 阈值")
+                else:
+                    log(f"    ▸ 保持阵容稳定: 不进行重大引援")
+                    log(f"      理由: 当前阵容竞争力充足，避免破坏化学反应")
+                
+                if d.acquisition.r_rookie > 0.3:
+                    log(f"    ▸ 新秀培养: 分配 {d.acquisition.r_rookie*100:.0f}% 资源用于新秀发展")
+                
+                if d.trade.n_st > 0:
+                    log(f"    ▸ 短期交易: 进行 {d.trade.n_st} 笔交易补强阵容")
+                
+                if d.contract.n_min > 0:
+                    log(f"    ▸ 底薪合同: 签约 {d.contract.n_min} 名底薪球员填充阵容深度")
+                
+                # 风险提示
+                log(f"    ▸ 若预测胜率下降至 <55%: 降低票价乘数至 1.0-1.1")
+                log(f"    ▸ 若 CVaR 激活率 >50%: 优先续约高耐久性球员")
+                log(f"    ▸ 若现金 <${config.C_min}M: 暂停引援，削减运营支出")
             
-            if d.acquisition.r_rookie > 0.3:
-                log(f"    ▸ 新秀培养: 分配 {d.acquisition.r_rookie*100:.0f}% 资源用于新秀发展")
+            # ===== [步骤3] 目标函数分解 ===== (非紧凑模式)
+            if not compact:
+                log(f"\n[步骤3] 目标函数计算")
+                log("-" * 70)
+                log(f"  目标函数形式: J = w×E[Profit] + (1-w)×Perf")
+                log(f"  最优权重:     w* = {engine.w_star:.3f}")
+                log(f"  ")
+                log(f"  中间量:")
+                log(f"    期望利润 E[Profit] = ${result.expected_profit:.2f}M")
+                log(f"    CVaR_{int(config.alpha*100)}%(Profit) = ${result.cvar_profit:.2f}M")
+                log(f"    最差场景利润        = ${result.worst_case_profit:.2f}M")
+                log(f"  ")
+                log(f"  加权计算:")
+                log(f"    利润项:   {engine.w_star:.3f} × ${result.expected_profit:.2f}M = ${engine.w_star * result.expected_profit:.2f}M")
+                # Perf 部分需要从 objective details 中提取，这里简化
+                log(f"    目标值:   J = {result.objective_value:.4f}")
+                log(f"  ")
+                log(f"  S_sat (竞争力) 计算:")
+                log(f"    → TS_adj = {ts_adj:.4f}")
+                log(f"    → Wins   = {wins:.1f}场")
+                log(f"    → S_sat  = {comp:.4f}")
+                status = "✓ 满足" if comp >= config.S_min else "✗ 不满足"
+                log(f"    → 约束检查: S_sat={comp:.4f} >= {config.S_min}  [{status}]")
             
-            if d.trade.n_st > 0:
-                log(f"    ▸ 短期交易: 进行 {d.trade.n_st} 笔交易补强阵容")
+            # ===== [步骤7] 财务模型计算 ===== (非紧凑模式)
+            if not compact:
+                log(f"\n[步骤7] 财务模型")
+                log("-" * 70)
+                
+                revenue = compute_total_revenue(state, d, wins)
+                cost = compute_total_cost(state, d)
+                profit = revenue - cost
+                
+                log(f"    总收入:                    ${revenue:.2f}M")
+                log(f"    总成本:                    ${cost:.2f}M")
+                log(f"    月度利润:                  ${profit:.2f}M")
             
-            if d.contract.n_min > 0:
-                log(f"    ▸ 底薪合同: 签约 {d.contract.n_min} 名底薪球员填充阵容深度")
+            # ===== [步骤4] 求解结果与约束满足情况 ===== (非紧凑模式)
+            if not compact:
+                log(f"\n[步骤4] 求解结果与约束满足情况")
+                log("-" * 70)
+                log(f"  求解信息:")
+                log(f"    状态:         {result.status.name}")
+                log(f"    迭代次数:     {result.iterations}")
+                log(f"    求解耗时:     {month_time:.1f}s")
+                log(f"  ")
+                log(f"  约束满足情况:")
+                
+                # 检查每个约束
+                all_satisfied = True
+                for i, (name, status) in enumerate([
+                    ("竞争力 S_sat >= S_min", comp >= config.S_min),
+                    ("薪资帽 <= 硬上限", state.total_salary <= state.finance.apron),
+                    (f"阵容 ∈ [{config.roster_min}, {config.roster_max}]", config.roster_min <= len(state.roster) <= config.roster_max),
+                    ("现金 >= C_min", state.finance.cash >= config.C_min),
+                    ("债务 <= D_max", state.finance.debt <= config.D_max),
+                ], 1):
+                    status_str = "✓ 满足" if status else "✗ 不满足"
+                    log(f"    [{i}] {name:<30} [{status_str}]")
+                    if not status:
+                        all_satisfied = False
+                
+                overall_status = "✓ 全部满足" if all_satisfied else "✗ 存在违反"
+                log(f"  ")
+                log(f"  总体状态: {overall_status}")
             
-            # 风险提示
-            log(f"\n  【风险防护栏】")
-            log(f"    ▸ 若预测胜率下降至 <55%: 降低票价乘数至 1.0-1.1")
-            log(f"    ▸ 若 CVaR 激活率 >50%: 优先续约高耐久性球员")
-            log(f"    ▸ 若现金 <${config.C_min}M: 暂停引援，削减运营支出")
-            
-            # ===== 绩效模型输出 =====
-            log(f"\n[2] 绩效模型")
-            log("-" * 70)
-            log(f"    TS_raw (球队原始实力):     {ts_raw:.4f}")
-            log(f"    C_chem (化学反应):         {chem:.4f}")
-            log(f"    DRO_inj (伤病风险调整):    {injury_dro:.4f}")
-            log(f"    E_effect (教练效应):       {staff:.4f}")
-            log(f"    TS_adj (调整后实力):       {ts_adj:.4f}")
-            log(f"    预测胜场:                  {wins:.1f} / 82")
-            log(f"    预测胜率:                  {win_rate*100:.1f}%")
-            status = "达标" if comp >= config.S_min else "未达标"
-            log(f"    竞争力 S_sat:              {comp:.4f} ({status}, 阈值 {config.S_min})")
-            
-            # ===== 财务模型计算 =====
-            log(f"\n[3] 财务模型")
-            log("-" * 70)
-            
-            revenue = compute_total_revenue(state, d, wins)
-            cost = compute_total_cost(state, d)
-            profit = revenue - cost
-            
-            log(f"    总收入:                    ${revenue:.2f}M")
-            log(f"    总成本:                    ${cost:.2f}M")
-            log(f"    月度利润:                  ${profit:.2f}M")
-            
-            # ===== 求解结果 =====
-            log(f"\n[4] 求解结果")
-            log("-" * 70)
-            log(f"    最优权重 w*:               {engine.w_star:.2f}")
-            log(f"    目标函数值:                {result.objective_value:.4f}")
-            log(f"    期望利润 E[Profit]:        ${result.expected_profit:.2f}M")
-            log(f"    CVaR_{int(config.alpha*100)}%:                   ${result.cvar_profit:.2f}M")
-            log(f"    最差场景利润:              ${result.worst_case_profit:.2f}M")
-            log(f"    求解迭代次数:              {result.iterations}")
-            log(f"    求解耗时:                  {month_time:.1f}s")
-            
-            # ===== 状态转移 =====
+# ===== [步骤5] 状态转移 =====
             realized_scenario = np.random.randint(0, scenarios.size)
             
             # 记录状态转移前的状态
@@ -689,15 +895,41 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
             d_days = new_state.chemistry.days_stable - old_days
             d_wr = (new_state.chemistry.win_rate_recent - old_wr) * 100
             
-            log(f"\n[5] 状态转移 S_{t} -> S_{t+1}")
-            log("-" * 70)
-            log(f"    现金:        ${old_cash:.1f}M  ->  ${new_state.finance.cash:.1f}M  (Δ={d_cash:+.1f}M)")
-            log(f"    债务:        ${old_debt:.1f}M  ->  ${new_state.finance.debt:.1f}M  (Δ={d_debt:+.1f}M)")
-            log(f"    阵容人数:    {old_roster}人  ->  {len(new_state.roster)}人  (Δ={d_roster:+d})")
-            log(f"    总薪资:      ${old_salary:.1f}M  ->  ${new_state.total_salary:.1f}M  (Δ={d_salary:+.1f}M)")
-            log(f"    连胜/连败:   {old_streak:+d}  ->  {new_state.chemistry.streak:+d}  (Δ={d_streak:+d})")
-            log(f"    阵容稳定:    {old_days}天  ->  {new_state.chemistry.days_stable}天  (Δ={d_days:+d})")
-            log(f"    近期胜率:    {old_wr:.1%}  ->  {new_state.chemistry.win_rate_recent:.1%}  (Δ={d_wr:+.1f}%)")
+            # 紧凑模式输出状态转移
+            if compact_logger:
+                compact_logger.state_transition({
+                    'old_cash': old_cash,
+                    'new_cash': new_state.finance.cash,
+                    'd_cash': d_cash,
+                    'old_debt': old_debt,
+                    'new_debt': new_state.finance.debt,
+                    'd_debt': d_debt,
+                    'old_roster': old_roster,
+                    'new_roster': len(new_state.roster),
+                    'd_roster': d_roster,
+                    'old_salary': old_salary,
+                    'new_salary': new_state.total_salary,
+                    'd_salary': d_salary,
+                    'old_streak': old_streak,
+                    'new_streak': new_state.chemistry.streak,
+                    'd_streak': d_streak,
+                    'old_days': old_days,
+                    'new_days': new_state.chemistry.days_stable,
+                    'd_days': d_days,
+                    'old_wr': old_wr,
+                    'new_wr': new_state.chemistry.win_rate_recent,
+                    'd_wr': d_wr,
+                })
+            else:
+                log(f"\n[步骤5] 状态转移 S_{t} -> S_{t+1}")
+                log("-" * 70)
+                log(f"    现金:        ${old_cash:.1f}M  ->  ${new_state.finance.cash:.1f}M  (Δ={d_cash:+.1f}M)")
+                log(f"    债务:        ${old_debt:.1f}M  ->  ${new_state.finance.debt:.1f}M  (Δ={d_debt:+.1f}M)")
+                log(f"    阵容人数:    {old_roster}人  ->  {len(new_state.roster)}人  (Δ={d_roster:+d})")
+                log(f"    总薪资:      ${old_salary:.1f}M  ->  ${new_state.total_salary:.1f}M  (Δ={d_salary:+.1f}M)")
+                log(f"    连胜/连败:   {old_streak:+d}  ->  {new_state.chemistry.streak:+d}  (Δ={d_streak:+d})")
+                log(f"    阵容稳定:    {old_days}天  ->  {new_state.chemistry.days_stable}天  (Δ={d_days:+d})")
+                log(f"    近期胜率:    {old_wr:.1%}  ->  {new_state.chemistry.win_rate_recent:.1%}  (Δ={d_wr:+.1f}%)")
             
             state = new_state
             
@@ -711,6 +943,11 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     total_time = time.time() - total_start
     log(f"\n[INFO] 优化完成，总耗时: {total_time:.1f}s")
     
+    # 关闭紧凑日志器
+    if compact_logger:
+        compact_logger.close()
+        print(f"\n[INFO] 紧凑日志已保存")
+    
     # 输出结果摘要
     print("\n" + "=" * 70)
     print("  优化结果摘要")
@@ -722,7 +959,6 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     
     print(f"\n    可行解数量: {len(feasible_results)}/{len(results)}")
     print(f"    累计期望利润: ${total_profit:.2f}M")
-    print(f"    平均 CVaR: ${avg_cvar:.2f}M")
     print(f"    最优权重 w*: {engine.w_star:.2f}")
     
     # 第一年行动计划
@@ -918,9 +1154,27 @@ def main():
         help="覆盖场景数量 (默认: 100)"
     )
     parser.add_argument(
+        "--step",
+        type=float,
+        default=None,
+        help="w网格枚举步长 (默认: 0.1)。0.1表示w=0,0.1,0.2,...,1.0"
+    )
+    parser.add_argument(
         "--fast",
         action="store_true",
         help="快速模式: 3个w值(0,0.5,1), 10个场景, 最多2个月, <1分钟完成"
+    )
+    parser.add_argument(
+        "--compact",
+        action="store_true",
+        default=True,
+        help="紧凑日志模式: 每个月的输出压缩为几行，并输出到.log文件（默认开启）"
+    )
+    parser.add_argument(
+        "--no-compact",
+        dest="compact",
+        action="store_false",
+        help="关闭紧凑模式，显示完整日志"
     )
     
     args = parser.parse_args()
@@ -940,10 +1194,16 @@ def main():
     if args.scenarios:
         config.n_scenarios = args.scenarios
     
+    # 覆盖w网格步长
+    if args.step is not None:
+        config.w_grid_step = args.step
+        n_w_points = int((config.w_grid_max - config.w_grid_min) / config.w_grid_step) + 1
+        print(f"[自定义步长] w_grid_step={args.step}, 将枚举 {n_w_points} 个w值")
+    
     print_config_summary(config)
     
     try:
-        run_optimization(config, n_months=args.months, verbose=True)
+        run_optimization(config, n_months=args.months, verbose=True, compact=args.compact)
         print("\n运行完成！")
         
     except Exception as e:

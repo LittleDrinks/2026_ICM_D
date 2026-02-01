@@ -128,11 +128,18 @@ class WStarSearch:
             wins_from_strength,
             compute_competitiveness,
         )
+        from src.solver.objective import compute_cumulative_objective
+        from src.models.finance import compute_terminal_value_npv
         
         state = initial_state.copy()
         s_sat_history = []
-        total_objective = 0.0
+        profit_sequence = []
+        perf_sequence = []
         all_feasible = True
+        
+        # 月度折现因子 (假设年化 10%)
+        annual_discount = 0.10
+        gamma = 1 / (1 + annual_discount / 12)
         
         for t in range(self.config.horizon_months):
             state.t = t
@@ -146,12 +153,35 @@ class WStarSearch:
                 config=self.params.configurable,
             )
             
+            # T129-FIX: 检查求解器状态和约束违反量
             if not result.is_feasible:
                 all_feasible = False
                 s_sat_history.append(0.0)
+                profit_sequence.append(0.0)
+                perf_sequence.append(0.0)
                 continue
             
-            total_objective += result.objective_value
+            # 检查关键约束违反 (检查所有约束，不仅仅是竞争力)
+            violations = result.constraint_violations
+            has_violation = False
+            
+            # 检查硬约束违反（容差 1e-4）
+            for name, viol in violations.items():
+                if name == 'cvar':  # CVaR 是目标的一部分，不是硬约束
+                    continue
+                if viol > 1e-4:
+                    has_violation = True
+                    break
+            
+            if has_violation:
+                all_feasible = False
+                s_sat_history.append(0.0)
+                profit_sequence.append(0.0)
+                perf_sequence.append(0.0)
+                continue
+            
+            # 记录利润和绩效序列（用于累积目标计算）
+            profit_sequence.append(result.expected_profit)
             
             # 计算胜场数 (修复 I4: 正确计算胜场再传入 compute_competitiveness)
             ts_raw = compute_ts_raw(state.roster)
@@ -164,19 +194,40 @@ class WStarSearch:
             staff = compute_staff_effect(
                 coach_score=self.params.configurable.coach_effect,
                 win_rate_recent=state.chemistry.win_rate_recent,
+            )计算绩效 (Perf_t, 用于累积目标)
+            # 使用归一化的 TS_adj 或胜场数作为绩效指标
+            perf_t = s_sat  # 将竞争力作为绩效代理
+            perf_sequence.append(perf_t)
+            
+            # 检查竞争力约束 (Eq. 2) - 这是 w* 校准的主要目标约束
+            if s_sat < self.config.s_sat_threshold:
+                all_feasible = False
+            
+            # 状态更新（使用中位数场景）
+            median_scenario_idx = scenario_set.size // 2
+            state = step_state(
+                state=state,
+                decision=result.decision,
+                params=self.params.fixed,
+                scenario=scenario_set.scenarios[median_scenario_idx],
             )
-            ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
-            wins = wins_from_strength(
-                ts_adj,
-                a0=self.params.configurable.a0,
-                a1=self.params.configurable.a1,
-            )  # Eq. 3: Wins = a0 + a1 * TS_adj
-            
-            # 计算竞争力饱和度 S_sat (Eq. 22)
-            s_sat = compute_competitiveness(wins)  # 修复 I4: 传入 wins 而不是 (roster, chemistry, w)
-            s_sat_history.append(s_sat)
-            
-            # 检查竞争力约束 (Eq. 2)
+        
+        # 计算终端价值 (Eq. 29)
+        terminal_value = compute_terminal_value_npv(
+            state.roster,
+            discount_rate=annual_discount,
+        )
+        
+        # 使用累积目标函数 (Eq. 30)
+        total_objective = compute_cumulative_objective(
+            profit_sequence=profit_sequence,
+            perf_sequence=perf_sequence,
+            w=w,
+            gamma=gamma,
+            terminal_value=terminal_value,
+            perf_scale=100.0,  # 绩效缩放因子
+        
+            # 检查竞争力约束 (Eq. 2) - 这是 w* 校准的主要目标约束
             if s_sat < self.config.s_sat_threshold:
                 all_feasible = False
             
@@ -222,6 +273,7 @@ class WStarSearch:
         if self.config.verbose:
             print(f"\n[WStarSearch] 开始网格搜索: w ∈ [{self.config.w_min}, {self.config.w_max}], 步长 {self.config.w_step}")
             print(f"[WStarSearch] 竞争力阈值: S_sat >= {self.config.s_sat_threshold}")
+            print(f"[WStarSearch] 检查约束: CVaR预算、工资帽、阵容、债务、竞争力")
             print("=" * 60)
         
         for w in w_values:
