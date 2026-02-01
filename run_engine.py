@@ -200,7 +200,7 @@ class UserConfig:
     # w* 网格搜索
     w_grid_min: float = 0.0
     w_grid_max: float = 1.0
-    w_grid_step: float = 0.05
+    w_grid_step: float = 0.1
     
     # =========================================================================
     # 十七、DRO 模糊集参数 (论文 Eq.27, Eq.30)
@@ -527,77 +527,179 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     state = initial_state.copy()
     total_start = time.time()
     
+    from src.models.performance import (
+        compute_ts_raw, compute_chemistry, compute_injury_dro,
+        compute_staff_effect, compute_ts_adj, wins_from_strength, compute_competitiveness
+    )
+    from src.models.finance import compute_total_revenue, compute_total_cost
+    
     for t in range(n_months):
         state.t = t
         month_start = time.time()
         
-        log(f"\n[月 {t+1}/{n_months}] 开始求解...")
+        log(f"\n{'='*70}")
+        log(f"  第 {t+1} 月 / {n_months}")
+        log(f"{'='*70}")
         
         try:
             # 网格搜索 w
-            log(f"  -> 网格搜索 w* ...")
             result = engine.solve(state, w=None)  # 网格搜索
-            
             results.append(result)
-            
             month_time = time.time() - month_start
             
-            if result.is_feasible:
-                log(f"  -> 求解成功!")
-                log(f"     目标值: {result.objective_value:.4f}")
-                log(f"     期望利润: ${result.expected_profit:.2f}M")
-                log(f"     CVaR: ${result.cvar_profit:.2f}M")
-                log(f"     最优权重 w*: {engine.w_star:.2f}")
-                log(f"     迭代次数: {result.iterations}")
-                log(f"     耗时: {month_time:.1f}s")
-            else:
-                log(f"  -> 无可行解, 耗时={month_time:.1f}s")
+            if not result.is_feasible:
+                log(f"  [!] 无可行解, 耗时={month_time:.1f}s")
+                continue
             
-            # 模拟实际场景（随机选择）
+            d = result.decision
+            
+            # ===== 先计算绩效指标 =====
+            ts_raw = compute_ts_raw(state.roster)
+            chem = compute_chemistry(state.chemistry)
+            injury_rates = {pid: 0.05 for pid in state.roster.keys()}
+            injury_dro = compute_injury_dro(state.roster, injury_rates)
+            staff = compute_staff_effect(
+                coach_score=config.coach_score, 
+                win_rate_recent=state.chemistry.win_rate_recent, 
+                alpha_s=config.alpha_s, 
+                e_staff=10.0
+            )
+            ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+            wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+            comp = compute_competitiveness(wins, K=config.K, r=config.r, W_0=config.W0)
+            win_rate = wins / 82
+            
+            # ===== 输出策略建议 =====
+            log(f"\n[1] 本月行动计划 (Month {t+1})")
+            log("=" * 70)
+            
+            # 票务策略
+            log(f"\n  【票务策略】")
+            if d.ticketing.p_reg >= 1.5:
+                log(f"    ▸ 激进提价: 常规票涨价 {(d.ticketing.p_reg-1)*100:.0f}%")
+                log(f"      理由: 球队竞争力强(S_sat={comp:.2f})，市场需求充足")
+            elif d.ticketing.p_reg >= 1.1:
+                log(f"    ▸ 温和提价: 常规票涨价 {(d.ticketing.p_reg-1)*100:.0f}%")
+            else:
+                log(f"    ▸ 维持票价: 保持当前价格水平")
+            
+            if d.ticketing.d_sea > 0.1:
+                log(f"    ▸ 季票优惠: 提供 {d.ticketing.d_sea*100:.0f}% 折扣锁定忠实球迷")
+            
+            if d.ticketing.m_prem >= 2.0:
+                log(f"    ▸ 溢价场次: 对阵热门球队溢价 {(d.ticketing.m_prem-1)*100:.0f}%")
+            
+            # 商业策略
+            log(f"\n  【商业开发】")
+            if d.merch.p_merc >= 1.5:
+                log(f"    ▸ 周边提价: 商品价格上调 {(d.merch.p_merc-1)*100:.0f}%")
+            if d.merch.n_spon > 0:
+                log(f"    ▸ 赞助拓展: 签约 {d.merch.n_spon} 个新赞助商 (预计增收 ${d.merch.n_spon * 3:.0f}M/年)")
+            
+            # 场馆策略
+            log(f"\n  【场馆运营】")
+            if d.venue.n_ads > 0:
+                log(f"    ▸ 广告位: 新增 {d.venue.n_ads} 个场馆广告位")
+            if d.venue.b_maint < 0.8:
+                log(f"    ▸ 维护预算: 削减至基准的 {d.venue.b_maint*100:.0f}% (短期节流)")
+            elif d.venue.b_maint > 1.2:
+                log(f"    ▸ 设施升级: 增加维护投入至 {d.venue.b_maint*100:.0f}% (提升体验)")
+            
+            # 阵容策略
+            log(f"\n  【阵容管理】")
+            if d.acquisition.y_star:
+                log(f"    ▸ 球星引援: 本月积极寻求引进明星球员")
+                log(f"      触发条件: CVaR影子价格 λ_CVaR < 阈值")
+            else:
+                log(f"    ▸ 保持阵容稳定: 不进行重大引援")
+                log(f"      理由: 当前阵容竞争力充足，避免破坏化学反应")
+            
+            if d.acquisition.r_rookie > 0.3:
+                log(f"    ▸ 新秀培养: 分配 {d.acquisition.r_rookie*100:.0f}% 资源用于新秀发展")
+            
+            if d.trade.n_st > 0:
+                log(f"    ▸ 短期交易: 进行 {d.trade.n_st} 笔交易补强阵容")
+            
+            if d.contract.n_min > 0:
+                log(f"    ▸ 底薪合同: 签约 {d.contract.n_min} 名底薪球员填充阵容深度")
+            
+            # 风险提示
+            log(f"\n  【风险防护栏】")
+            log(f"    ▸ 若预测胜率下降至 <55%: 降低票价乘数至 1.0-1.1")
+            log(f"    ▸ 若 CVaR 激活率 >50%: 优先续约高耐久性球员")
+            log(f"    ▸ 若现金 <${config.C_min}M: 暂停引援，削减运营支出")
+            
+            # ===== 绩效模型输出 =====
+            log(f"\n[2] 绩效模型")
+            log("-" * 70)
+            log(f"    TS_raw (球队原始实力):     {ts_raw:.4f}")
+            log(f"    C_chem (化学反应):         {chem:.4f}")
+            log(f"    DRO_inj (伤病风险调整):    {injury_dro:.4f}")
+            log(f"    E_effect (教练效应):       {staff:.4f}")
+            log(f"    TS_adj (调整后实力):       {ts_adj:.4f}")
+            log(f"    预测胜场:                  {wins:.1f} / 82")
+            log(f"    预测胜率:                  {win_rate*100:.1f}%")
+            status = "达标" if comp >= config.S_min else "未达标"
+            log(f"    竞争力 S_sat:              {comp:.4f} ({status}, 阈值 {config.S_min})")
+            
+            # ===== 财务模型计算 =====
+            log(f"\n[3] 财务模型")
+            log("-" * 70)
+            
+            revenue = compute_total_revenue(state, d, wins)
+            cost = compute_total_cost(state, d)
+            profit = revenue - cost
+            
+            log(f"    总收入:                    ${revenue:.2f}M")
+            log(f"    总成本:                    ${cost:.2f}M")
+            log(f"    月度利润:                  ${profit:.2f}M")
+            
+            # ===== 求解结果 =====
+            log(f"\n[4] 求解结果")
+            log("-" * 70)
+            log(f"    最优权重 w*:               {engine.w_star:.2f}")
+            log(f"    目标函数值:                {result.objective_value:.4f}")
+            log(f"    期望利润 E[Profit]:        ${result.expected_profit:.2f}M")
+            log(f"    CVaR_{int(config.alpha*100)}%:                   ${result.cvar_profit:.2f}M")
+            log(f"    最差场景利润:              ${result.worst_case_profit:.2f}M")
+            log(f"    求解迭代次数:              {result.iterations}")
+            log(f"    求解耗时:                  {month_time:.1f}s")
+            
+            # ===== 状态转移 =====
             realized_scenario = np.random.randint(0, scenarios.size)
             
-            # 状态更新
-            if result.is_feasible:
-                # 记录状态转移前的状态
-                old_cash = state.finance.cash
-                old_debt = state.finance.debt
-                old_roster_count = len(state.roster)
-                old_salary = state.total_salary
-                old_streak = state.chemistry.streak
-                old_days_stable = state.chemistry.days_stable
-                old_win_rate = state.chemistry.win_rate_recent
-                
-                log(f"\n  [状态转移 S_{t} -> S_{t+1}]")
-                log(f"  ──────────────────────────────────────────────────────────────────")
-                log(f"  决策执行:")
-                d = result.decision
-                log(f"    票价: p_reg={d.ticketing.p_reg:.2f}, d_sea={d.ticketing.d_sea:.2f}, m_prem={d.ticketing.m_prem:.2f}")
-                log(f"    商品: p_merc={d.merch.p_merc:.2f}, n_spon={d.merch.n_spon}, r_stream={d.merch.r_stream:.2f}")
-                log(f"    场馆: n_ads={d.venue.n_ads}, b_maint={d.venue.b_maint:.2f}, p_food={d.venue.p_food:.2f}")
-                log(f"    引援: y_star={d.acquisition.y_star}, r_rookie={d.acquisition.r_rookie:.2f}")
-                log(f"    交易: n_st={d.trade.n_st}, n_pick_keep={d.trade.n_pick_keep}, n_pick_up={d.trade.n_pick_up}")
-                log(f"    合同: y_ext={d.contract.y_ext}, n_min={d.contract.n_min}, r_bonus={d.contract.r_bonus:.2f}")
-                
-                # 执行状态转移
-                new_state = engine.step(state, result.decision, realized_scenario)
-                
-                # 记录状态变化
-                delta_cash = new_state.finance.cash - old_cash
-                delta_debt = new_state.finance.debt - old_debt
-                delta_roster = len(new_state.roster) - old_roster_count
-                delta_salary = new_state.total_salary - old_salary
-                
-                log(f"\n  状态变化:")
-                log(f"    现金: ${old_cash:.1f}M  ->  ${new_state.finance.cash:.1f}M  (Δ={delta_cash:+.1f}M)")
-                log(f"    债务: ${old_debt:.1f}M  ->  ${new_state.finance.debt:.1f}M  (Δ={delta_debt:+.1f}M)")
-                log(f"    阵容: {old_roster_count}人  ->  {len(new_state.roster)}人  (Δ={delta_roster:+d})")
-                log(f"    薪资: ${old_salary:.1f}M  ->  ${new_state.total_salary:.1f}M  (Δ={delta_salary:+.1f}M)")
-                log(f"    连胜/连败: {old_streak:+d}  ->  {new_state.chemistry.streak:+d}")
-                log(f"    阵容稳定天数: {old_days_stable}  ->  {new_state.chemistry.days_stable}")
-                log(f"    近期胜率: {old_win_rate:.1%}  ->  {new_state.chemistry.win_rate_recent:.1%}")
-                log(f"  ──────────────────────────────────────────────────────────────────")
-                
-                state = new_state
+            # 记录状态转移前的状态
+            old_cash = state.finance.cash
+            old_debt = state.finance.debt
+            old_roster = len(state.roster)
+            old_salary = state.total_salary
+            old_streak = state.chemistry.streak
+            old_days = state.chemistry.days_stable
+            old_wr = state.chemistry.win_rate_recent
+            
+            # 执行状态转移
+            new_state = engine.step(state, result.decision, realized_scenario)
+            
+            # 计算变化量
+            d_cash = new_state.finance.cash - old_cash
+            d_debt = new_state.finance.debt - old_debt
+            d_roster = len(new_state.roster) - old_roster
+            d_salary = new_state.total_salary - old_salary
+            d_streak = new_state.chemistry.streak - old_streak
+            d_days = new_state.chemistry.days_stable - old_days
+            d_wr = (new_state.chemistry.win_rate_recent - old_wr) * 100
+            
+            log(f"\n[5] 状态转移 S_{t} -> S_{t+1}")
+            log("-" * 70)
+            log(f"    现金:        ${old_cash:.1f}M  ->  ${new_state.finance.cash:.1f}M  (Δ={d_cash:+.1f}M)")
+            log(f"    债务:        ${old_debt:.1f}M  ->  ${new_state.finance.debt:.1f}M  (Δ={d_debt:+.1f}M)")
+            log(f"    阵容人数:    {old_roster}人  ->  {len(new_state.roster)}人  (Δ={d_roster:+d})")
+            log(f"    总薪资:      ${old_salary:.1f}M  ->  ${new_state.total_salary:.1f}M  (Δ={d_salary:+.1f}M)")
+            log(f"    连胜/连败:   {old_streak:+d}  ->  {new_state.chemistry.streak:+d}  (Δ={d_streak:+d})")
+            log(f"    阵容稳定:    {old_days}天  ->  {new_state.chemistry.days_stable}天  (Δ={d_days:+d})")
+            log(f"    近期胜率:    {old_wr:.1%}  ->  {new_state.chemistry.win_rate_recent:.1%}  (Δ={d_wr:+.1f}%)")
+            
+            state = new_state
             
         except Exception as e:
             month_time = time.time() - month_start
@@ -749,6 +851,50 @@ def run_demo(config: UserConfig):
     print(f"    总成本: ${cost:.2f}M")
     print(f"    月度利润: ${profit:.2f}M")
     
+    print(f"\n[4] 决策变量范围 (Decision Space)")
+    print("-" * 70)
+    print(f"    {'类别':<12} {'变量':<25} {'范围':<20} {'默认值':<10}")
+    print(f"    {'-'*12} {'-'*25} {'-'*20} {'-'*10}")
+    # 票务
+    print(f"    {'票务':<12} {'p_reg (票价乘数)':<25} {'[0.5, 2.0]':<20} {decision.ticketing.p_reg:<10.2f}")
+    print(f"    {'':<12} {'d_sea (季票折扣率)':<25} {'[0.0, 0.5]':<20} {decision.ticketing.d_sea:<10.2f}")
+    print(f"    {'':<12} {'m_prem (溢价场次乘数)':<25} {'[1.0, 3.0]':<20} {decision.ticketing.m_prem:<10.2f}")
+    # 商品
+    print(f"    {'商品':<12} {'p_merc (商品价格乘数)':<25} {'[0.5, 2.0]':<20} {decision.merch.p_merc:<10.2f}")
+    print(f"    {'':<12} {'n_spon (赞助商数量)':<25} {'[0, 20]':<20} {decision.merch.n_spon:<10}")
+    print(f"    {'':<12} {'r_stream (流媒体费率)':<25} {'[0.5, 2.0]':<20} {decision.merch.r_stream:<10.2f}")
+    # 场馆
+    print(f"    {'场馆':<12} {'n_ads (广告位数量)':<25} {'[0, 100]':<20} {decision.venue.n_ads:<10}")
+    print(f"    {'':<12} {'b_maint (维护预算乘数)':<25} {'[0.5, 2.0]':<20} {decision.venue.b_maint:<10.2f}")
+    print(f"    {'':<12} {'p_food (餐饮价格乘数)':<25} {'[0.5, 2.0]':<20} {decision.venue.p_food:<10.2f}")
+    # 引援
+    print(f"    {'引援':<12} {'y_star (引进明星球员)':<25} {'[0, 1]':<20} {'否' if not decision.acquisition.y_star else '是':<10}")
+    print(f"    {'':<12} {'r_rookie (新秀引援比例)':<25} {'[0.0, 1.0]':<20} {decision.acquisition.r_rookie:<10.2f}")
+    # 交易
+    print(f"    {'交易':<12} {'n_st (短期交易数量)':<25} {'[0, 5]':<20} {decision.trade.n_st:<10}")
+    print(f"    {'':<12} {'n_pick_keep (保留选秀权)':<25} {'[0, 7]':<20} {decision.trade.n_pick_keep:<10}")
+    print(f"    {'':<12} {'n_pick_up (获取选秀权)':<25} {'[0, 3]':<20} {decision.trade.n_pick_up:<10}")
+    # 合同
+    print(f"    {'合同':<12} {'y_ext (续约年数)':<25} {'[0, 5]':<20} {decision.contract.y_ext:<10}")
+    print(f"    {'':<12} {'n_min (底薪合同数)':<25} {'[0, 10]':<20} {decision.contract.n_min:<10}")
+    print(f"    {'':<12} {'r_bonus (奖金比例)':<25} {'[0.0, 0.3]':<20} {decision.contract.r_bonus:<10.2f}")
+    
+    print(f"\n[5] 优化目标函数")
+    print("-" * 70)
+    print(f"    目标: max J(x) = w * E[Profit] + (1-w) * CVaR_α[Profit]")
+    print(f"    ")
+    print(f"    其中:")
+    print(f"      w ∈ [0, 1]     风险偏好权重 (w=1 风险中性, w=0 风险厌恶)")
+    print(f"      α = {config.alpha}        CVaR 置信水平")
+    print(f"      η = {config.eta}        风险预算约束")
+    print(f"    ")
+    print(f"    约束条件:")
+    print(f"      - 竞争力约束: S_sat ≥ {config.S_min}")
+    print(f"      - 现金约束: Cash_t ≥ ${config.C_min}M")
+    print(f"      - 债务约束: Debt_t ≤ ${config.D_max}M")
+    print(f"      - 偿债覆盖率: DSCR ≥ {config.psi_DSCR}")
+    print(f"      - 工资帽: 软帽 ${config.cap_2026}M, 奢侈税 ${config.luxury_threshold}M")
+    
     print("\n" + "=" * 70)
     print("  演示完成！")
     print("=" * 70)
@@ -766,40 +912,15 @@ def main():
         help="运行月数 (默认: 12)"
     )
     parser.add_argument(
-        "--compare",
-        action="store_true",
-        help="运行基线对比实验"
-    )
-    parser.add_argument(
-        "--demo",
-        action="store_true",
-        help="演示模式（不运行优化器）"
-    )
-    parser.add_argument(
-        "--show-config",
-        action="store_true",
-        help="仅显示配置参数"
-    )
-    parser.add_argument(
-        "--quiet", "-q",
-        action="store_true",
-        help="静默模式"
+        "--scenarios", "-s",
+        type=int,
+        default=None,
+        help="覆盖场景数量 (默认: 100)"
     )
     parser.add_argument(
         "--fast",
         action="store_true",
-        help="快速模式（减少网格搜索点数，加快运行）"
-    )
-    parser.add_argument(
-        "--ultrafast",
-        action="store_true",
-        help="超快模式（仅3个w值，10个场景，保证1分钟内完成）"
-    )
-    parser.add_argument(
-        "--scenarios", "-s",
-        type=int,
-        default=None,
-        help="覆盖场景数量"
+        help="快速模式: 3个w值(0,0.5,1), 10个场景, 最多2个月, <1分钟完成"
     )
     
     args = parser.parse_args()
@@ -807,39 +928,22 @@ def main():
     # 使用用户配置
     config = USER_CONFIG
     
-    # 快速模式：减少网格搜索点数
+    # 快速模式：3个w值（0, 0.5, 1），10个场景，保证1分钟内完成
     if args.fast:
-        config.w_grid_step = 0.2  # 从 0.05 改为 0.2，只有 6 个点
-        config.bundle_max_iter = 20  # 减少 Bundle 迭代次数
-        print("[快速模式] w_grid_step=0.2, bundle_max_iter=20")
-    
-    # 超快模式：3个w值（0, 0.5, 1），10个场景，保证1分钟内完成
-    if args.ultrafast:
         config.w_grid_step = 0.5  # 只有 3 个点: 0, 0.5, 1
         config.n_scenarios = 10  # 大幅减少场景数
         config.bundle_max_iter = 10  # 最少迭代
         args.months = min(args.months, 2)  # 最多2个月
-        print(f"[超快模式] w_grid_step=0.5, n_scenarios=10, bundle_max_iter=10, months={args.months})")
+        print(f"[快速模式] w_grid_step=0.5, n_scenarios=10, bundle_max_iter=10, months={args.months}")
     
     # 覆盖场景数量
     if args.scenarios:
         config.n_scenarios = args.scenarios
     
-    if args.show_config:
-        print_config_summary(config)
-        return
-    
-    if not args.quiet:
-        print_config_summary(config)
+    print_config_summary(config)
     
     try:
-        if args.demo:
-            run_demo(config)
-        elif args.compare:
-            run_baseline_comparison(config, n_months=args.months)
-        else:
-            run_optimization(config, n_months=args.months, verbose=not args.quiet)
-        
+        run_optimization(config, n_months=args.months, verbose=True)
         print("\n运行完成！")
         
     except Exception as e:

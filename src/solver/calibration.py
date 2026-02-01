@@ -100,8 +100,12 @@ class WStarSearch:
         """
         评估给定 w 的可行性 (T128)
         
-        对给定 w 调用完整 RH-SMIP 求解器，评估 horizon_months 个月内
-        S_sat >= s_sat_threshold 是否满足。
+        论文要求 (Eq. 2, 修复 I4):
+          对给定 w 调用完整 RH-SMIP 求解器，评估 horizon_months 个月内
+          S_{sat}(Wins_t) >= S^{min} = 0.48 是否满足。
+        
+        LaTeX notation:
+          S_{sat}(Wins_t) = \frac{K}{1 + \exp(-r(Wins_t - W_0))} \ge S^{min}
         
         Args:
             w: 待评估的权重
@@ -115,7 +119,15 @@ class WStarSearch:
                 - s_sat_history: 各月 S_sat 值
         """
         from src.models.dynamics import step_state
-        from src.models.performance import compute_competitiveness
+        from src.models.performance import (
+            compute_ts_raw,
+            compute_chemistry,
+            compute_injury_dro,
+            compute_staff_effect,
+            compute_ts_adj,
+            wins_from_strength,
+            compute_competitiveness,
+        )
         
         state = initial_state.copy()
         s_sat_history = []
@@ -141,16 +153,19 @@ class WStarSearch:
             
             total_objective += result.objective_value
             
-            # 计算当前 S_sat
-            wins = compute_competitiveness(
-                state.roster,
-                state.chemistry,
-                w,
-            )
-            s_sat = wins / 82.0  # 归一化到 [0, 1]
+            # 计算胜场数 (修复 I4: 正确计算胜场再传入 compute_competitiveness)
+            ts_raw = compute_ts_raw(state.roster)
+            chem = compute_chemistry(state.chemistry)
+            injury_dro = compute_injury_dro(state.roster)
+            staff = compute_staff_effect()
+            ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+            wins = wins_from_strength(ts_adj)  # Eq. 3: Wins = a0 + a1 * TS_adj
+            
+            # 计算竞争力饱和度 S_sat (Eq. 22)
+            s_sat = compute_competitiveness(wins)  # 修复 I4: 传入 wins 而不是 (roster, chemistry, w)
             s_sat_history.append(s_sat)
             
-            # 检查竞争力约束
+            # 检查竞争力约束 (Eq. 2)
             if s_sat < self.config.s_sat_threshold:
                 all_feasible = False
             

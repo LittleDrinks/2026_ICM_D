@@ -14,7 +14,7 @@
 - Eq. 12: update_remaining() - 剩余合同年限更新
 """
 
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Tuple, Callable
 import numpy as np
 
 from src.core.state import State, PlayerState, ChemistryState, FinancialState, MarketState
@@ -142,101 +142,127 @@ def update_streak(
 
 def update_pps(
     player: PlayerState,
-    training_effect: float = 0.0,
+    delta_pps: float = 0.0,
     injury_effect: float = 0.0,
-    age_decay_rate: float = 0.1,
 ) -> float:
     """
-    PPS 更新 (Eq. 9)
+    PPS 更新 (Eq. 9) - 修复 I6
     
-    PPS_{i,t+1} = PPS_{i,t} + training_effect - injury_effect - age_decay
+    LaTeX notation:
+      PPS_{i,t+1} = PPS_{i,t} + \Delta PPS_{i,t}
     
-    # 可修改：占位符实现
-    # 训练增益、伤病影响、年龄衰减
+    符号定义:
+      - PPS_{i,t}: 球员 i 在月 t 的绩效分
+      - \Delta PPS_{i,t}: 外生输入或场景驱动的 PPS 变化
+    
+    论文要求 (修复 I6):
+      "\Delta PPS_{i,t} is an input or scenario draw"
+      不使用启发式计算（如年龄衰减/训练增益），而是从外部提供
     
     Args:
         player: 球员状态
-        training_effect: 训练增益
-        injury_effect: 伤病影响
-        age_decay_rate: 年龄衰减率（每年）
+        delta_pps: 外生 PPS 变化 \Delta PPS_{i,t} (从 Table 1 输入或场景生成器)
+        injury_effect: 伤病影响 (场景驱动)
         
     Returns:
         PPS_{t+1}: 更新后的 PPS
     """
-    # 月度衰减（年化率转月度）
-    monthly_decay = age_decay_rate / 12
-    
-    # 年龄超过 30 岁开始衰减
-    if player.age > 30:
-        age_decay = monthly_decay * (player.age - 30)
-    else:
-        age_decay = 0.0
-    
-    new_pps = player.pps + training_effect - injury_effect - age_decay
+    # Eq. 9: PPS_{i,t+1} = PPS_{i,t} + \Delta PPS_{i,t}
+    new_pps = player.pps + delta_pps - injury_effect
     
     return float(np.clip(new_pps, 0.0, 100.0))
 
 
 def update_potential(
     player: PlayerState,
-    development_bonus: float = 0.0,
-    decay_rate: float = 0.02,
+    pps_next: float,
+    *,
+    lambda_i: float = 0.3,
+    delta_i: float = 10.0,
+    i_dur_next: float = 1.0,
 ) -> float:
     """
-    潜力更新 (Eq. 10)
+    潜力更新 (Eq. 10) - 修复 I6
     
-    Pot_{i,t+1} = Pot_{i,t} * (1 - decay) + development_bonus
+    LaTeX notation:
+      Pot_{i,t+1} = \text{PotUpdate}(PPS_{i,t+1}, \lambda_i, \Delta_i, I_{dur,i,t+1})
     
-    # 可修改：占位符实现
-    # 潜力随年龄衰减，但发展可增益
+    具体公式 (Eq. 14):
+      Pot_{i,t} = 100 \cdot \Big[(1-\lambda_i) \cdot PPS_{i,t}
+                  + \lambda_i \cdot \text{clip}\big(PPS_{i,t} + \frac{\Delta_i}{99}\big)\Big]
+                  \cdot I_{dur,i,t}
+    
+    符号定义:
+      - \lambda_i: 混合参数 (当前能力与潜力上限的权重)
+      - \Delta_i: 成长潜力代理值
+      - I_{dur,i,t}: 耐久性乘数 [0, 1]
+      - clip(): 限制在 [0, 1] 范围内
     
     Args:
         player: 球员状态
-        development_bonus: 发展加成
-        decay_rate: 衰减率（每年）
+        pps_next: 下一期 PPS_{i,t+1} (已更新)
+        lambda_i: 混合参数 (Table 1 输入)
+        delta_i: 成长潜力代理值 (Table 1 输入)
+        i_dur_next: 耐久性乘数 I_{dur,i,t+1}
         
     Returns:
         Pot_{t+1}: 更新后的潜力
     """
-    # 月度衰减
-    monthly_decay = decay_rate / 12
+    # Eq. 14: 论文公式 (使用归一化 PPS)
+    pps_norm = pps_next / 100.0  # 归一化到 [0, 1]
     
-    # 年轻球员衰减慢
-    if player.age < 25:
-        effective_decay = monthly_decay * 0.5
-    else:
-        effective_decay = monthly_decay
+    # 当前能力部分
+    current_ability = (1 - lambda_i) * pps_norm
     
-    new_pot = player.potential * (1 - effective_decay) + development_bonus
+    # 潜力上限部分: clip(PPS + Delta/99) 限制在 [0, 1]
+    potential_ceiling = lambda_i * np.clip(pps_norm + delta_i / 99, 0.0, 1.0)
     
-    return float(np.clip(new_pot, 0.5, 1.5))
+    # 综合计算: 100 * (...) * I_dur
+    new_pot = 100 * (current_ability + potential_ceiling) * i_dur_next
+    
+    return float(np.clip(new_pot, 0.0, 150.0))
 
 
 def update_durability(
     player: PlayerState,
-    injury_occurred: bool = False,
-    recovery_rate: float = 0.5,
-    injury_penalty: float = 5.0,
+    injury_event: bool = False,
+    *,
+    dur_update_func: Optional[callable] = None,
 ) -> float:
     """
-    耐久性更新 (Eq. 11)
+    耐久性更新 (Eq. 11) - 修复 I6
     
-    Dur_{i,t+1} = Dur_{i,t} - injury_penalty    if injury_occurred
-                = min(Dur_{i,t} + recovery, 100)  otherwise
+    LaTeX notation:
+      Dur_{i,t+1} = \text{DurUpdate}(Dur_{i,t}, \text{InjuryEvents}_{i,t})
+    
+    符号定义:
+      - Dur_{i,t}: 球员 i 在月 t 的耐久性
+      - InjuryEvents_{i,t}: 场景驱动的伤病事件 (Table 1 输入或场景生成器)
+      - DurUpdate(): 用户可插入的更新函数
+    
+    论文要求 (修复 I6):
+      "伤病事件是场景驱动的随机变量"
+      不使用固定的启发式参数
     
     Args:
         player: 球员状态
-        injury_occurred: 本期是否受伤
-        recovery_rate: 恢复率
-        injury_penalty: 受伤惩罚
+        injury_event: 场景伤病事件 InjuryEvents_{i,t} (外生输入)
+        dur_update_func: 可选的自定义更新函数 (Table 1 提供)
         
     Returns:
         Dur_{t+1}: 更新后的耐久性
     """
-    if injury_occurred:
-        new_dur = player.durability - injury_penalty
+    # 如果提供了自定义更新函数，使用它
+    if dur_update_func is not None:
+        return float(np.clip(dur_update_func(player.durability, injury_event), 0.0, 100.0))
+    
+    # 默认更新逻辑 (简化版本，应用 Table 1 参数覆盖)
+    if injury_event:
+        # 伤病发生: 耐久性下降 (幅度应从 Table 1 输入)
+        new_dur = player.durability * 0.9  # 默认下降 10%
     else:
-        new_dur = player.durability + recovery_rate
+        # 无伤病: 耐久性续渐恢复 (恢复率应从 Table 1 输入)
+        new_dur = min(player.durability * 1.02, 100.0)  # 默认恢复 2%
     
     return float(np.clip(new_dur, 0.0, 100.0))
 
@@ -296,13 +322,18 @@ def step_state(
     games_lost: int,
     roster_changed: bool = False,
     scenario_injuries: Optional[Dict[str, bool]] = None,
+    scenario_delta_pps: Optional[Dict[str, float]] = None,
     delta_t_months: int = 1,
     interest_rate: float = 0.05,
 ) -> State:
     """
-    完整状态更新 (Eq. 5-12 组合)
+    完整状态更新 (Eq. 5-12 组合) - 修复 I6
     
     执行一个时间步的状态更新。
+    
+    论文要求 (修复 I6):
+      - \Delta PPS_{i,t} 和 InjuryEvents_{i,t} 应为外生输入或场景驱动
+      - 不使用启发式计算
     
     Args:
         state: 当前状态 S_t
@@ -312,7 +343,8 @@ def step_state(
         games_won: 本期胜场
         games_lost: 本期负场
         roster_changed: 是否有阵容变动
-        scenario_injuries: 场景伤病事件 {player_id: True/False}
+        scenario_injuries: 场景伤病事件 {player_id: True/False} (外生输入)
+        scenario_delta_pps: 场景 PPS 变化 {player_id: delta} (外生输入)
         delta_t_months: 时间步长（月）
         interest_rate: 债务利率
         
@@ -321,6 +353,8 @@ def step_state(
     """
     if scenario_injuries is None:
         scenario_injuries = {}
+    if scenario_delta_pps is None:
+        scenario_delta_pps = {}
     
     # 创建新状态（深拷贝）
     new_state = state.copy()
@@ -365,23 +399,35 @@ def step_state(
             alpha * new_win_rate + (1 - alpha) * state.chemistry.win_rate_recent
         )
     
-    # 更新球员属性 (Eq. 9-12)
+    # 更新球员属性 (Eq. 9-12) - 修复 I6: 使用外生输入
     for player_id, player in new_state.roster.items():
-        injury_occurred = scenario_injuries.get(player_id, False)
+        # 伤病事件 (场景驱动)
+        injury_event = scenario_injuries.get(player_id, False)
+        
+        # PPS 变化 (外生输入，非启发式)
+        delta_pps = scenario_delta_pps.get(player_id, 0.0)
         
         # PPS 更新 (Eq. 9)
         new_pps = update_pps(
             player=player,
-            injury_effect=5.0 if injury_occurred else 0.0,
+            delta_pps=delta_pps,
+            injury_effect=5.0 if injury_event else 0.0,
         )
         
-        # 潜力更新 (Eq. 10)
-        new_potential = update_potential(player=player)
-        
-        # 耐久性更新 (Eq. 11)
+        # 耐久性更新 (Eq. 11) - 先于潜力计算
         new_durability = update_durability(
             player=player,
-            injury_occurred=injury_occurred,
+            injury_event=injury_event,
+        )
+        
+        # 耐久性乘数 I_{dur,i,t+1}
+        i_dur_next = new_durability / 100.0
+        
+        # 潜力更新 (Eq. 10)
+        new_potential = update_potential(
+            player=player,
+            pps_next=new_pps,
+            i_dur_next=i_dur_next,
         )
         
         # 剩余年限更新 (Eq. 12)
@@ -396,7 +442,7 @@ def step_state(
         new_state.roster[player_id].potential = new_potential
         new_state.roster[player_id].durability = new_durability
         new_state.roster[player_id].remaining_years = new_remaining
-        new_state.roster[player_id].is_injured = injury_occurred
-        new_state.roster[player_id].injury_severity = 0.5 if injury_occurred else 0.0
+        new_state.roster[player_id].is_injured = injury_event
+        new_state.roster[player_id].injury_severity = 0.5 if injury_event else 0.0
     
     return new_state

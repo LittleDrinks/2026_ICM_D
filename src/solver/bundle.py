@@ -69,6 +69,13 @@ class LagrangianState:
     
     def update(self, subgradients: Dict[str, float], step_size: float = 0.1):
         """对偶变量更新 (Eq. 32)"""
+        # CVaR 约束对偶更新
+        cvar_subgrad = subgradients.get('cvar', 0)
+        if np.isscalar(cvar_subgrad):
+            self.lambda_cvxpy = np.maximum(0, self.lambda_cvxpy + step_size * cvar_subgrad)
+        else:
+            self.lambda_cvxpy = np.maximum(0, self.lambda_cvxpy + step_size * np.array(cvar_subgrad))
+        
         self.lambda_liquidity = max(0, self.lambda_liquidity + step_size * subgradients.get('liquidity', 0))
         self.lambda_dscr = max(0, self.lambda_dscr + step_size * subgradients.get('dscr', 0))
         self.lambda_competitiveness = max(0, self.lambda_competitiveness + step_size * subgradients.get('competitiveness', 0))
@@ -155,10 +162,6 @@ class ProximalBundleMethod:
         best_x = x.copy()
         best_f = f_x
         
-        if verbose:
-            logger.info(f"Bundle Method: max_iter={self.config.max_iter}, tol={self.config.tol}")
-            logger.info(f"  初始: f_0={f_x:.4f}, ||g||={np.linalg.norm(g_x):.4f}")
-        
         # 迭代
         for k in range(self.config.max_iter):
             # 求解 QP 子问题（近端步）
@@ -193,10 +196,6 @@ class ProximalBundleMethod:
                 g_new = compute_subgradient(state, decision_new, scenario_set, w, params, config)
                 g_x = g_new
             
-            if verbose:
-                step_type = "严重步" if is_serious else "空步"
-                logger.info(f"  迭代{k+1}: f={f_new:.4f}, Δf={delta_f:+.4f}, ||step||={step_norm:.4f}, {step_type}")
-            
             # 更新 bundle
             self._update_bundle(x_new, f_new, g_x, x, f_x)
             
@@ -205,12 +204,7 @@ class ProximalBundleMethod:
             
             # 收敛检验
             if step_norm < self.config.tol:
-                if verbose:
-                    logger.info(f"  收敛! ||step||={step_norm:.6f} < tol={self.config.tol}")
                 break
-        
-        if verbose and k == self.config.max_iter - 1:
-            logger.info(f"  达到最大迭代次数 {self.config.max_iter}")
         
         solve_time = time.time() - start_time
         
@@ -331,14 +325,36 @@ class ProximalBundleMethod:
         f_val, details = compute_objective(state, decision, scenario_set, w, params, config)
         
         # 计算约束违反量（用于对偶更新）
+        from src.solver.constraints import cvar_value
+        from src.models.performance import compute_ts_raw, compute_chemistry, compute_ts_adj, compute_competitiveness
+        
+        # 计算 CVaR 预算违反量
+        cvar_val, _ = cvar_value(
+            profit_scenarios=details.get('profit_scenarios', np.array([f_val])),
+            probabilities=np.ones(1) if 'profit_scenarios' not in details else np.ones(len(details['profit_scenarios'])) / len(details['profit_scenarios']),
+            alpha=0.95,
+        )
+        cvar_budget = params.eta * state.finance.salary_cap if hasattr(params, 'eta') else 0.25 * state.finance.salary_cap
+        cvar_violation = max(0, -cvar_val - cvar_budget)  # CVaR 是负的损失，违反时为正
+        
+        # 计算竞争力违反量
+        ts_raw = compute_ts_raw(state.roster)
+        chem = compute_chemistry(state.chemistry)
+        ts_adj = compute_ts_adj(ts_raw, chem, 1.0, 1.0)
+        competitiveness = compute_competitiveness(ts_adj)
+        s_min = params.S_min if hasattr(params, 'S_min') else 0.48
+        comp_violation = max(0, s_min - competitiveness)
+        
         violations = {
+            'cvar': cvar_violation,
             'liquidity': 0.0,  # 简化：假设满足
             'dscr': 0.0,
-            'competitiveness': 0.0,
+            'competitiveness': comp_violation,
         }
         
         # Lagrangian 值
         L = f_val
+        L -= float(np.sum(lagrangian_state.lambda_cvxpy)) * violations['cvar']
         L -= lagrangian_state.lambda_liquidity * violations['liquidity']
         L -= lagrangian_state.lambda_dscr * violations['dscr']
         L -= lagrangian_state.lambda_competitiveness * violations['competitiveness']
@@ -396,6 +412,8 @@ def grid_search_w(
     w_step: float = 0.05,
     bundle_config: Optional[BundleConfig] = None,
     verbose: bool = True,
+    s_min: float = 0.48,
+    enforce_competitiveness: bool = True,
 ) -> Tuple[float, SolverResult]:
     """
     网格搜索最优权重 w* (Phase 8)
@@ -427,9 +445,11 @@ def grid_search_w(
     
     if verbose:
         logger.info(f"网格搜索: {n_total} 个 w 值, 范围 [{w_min}, {w_max}], 步长 {w_step}")
-        logger.info("-" * 90)
-        logger.info(f"{'w':>6} | {'目标函数':>12} | {'期望利润':>12} | {'CVaR':>12} | {'最差场景':>12} | {'状态':>8}")
-        logger.info("-" * 90)
+        if enforce_competitiveness:
+            logger.info(f"竞争力约束: S_sat >= {s_min}")
+        logger.info("-" * 100)
+        logger.info(f"{'w':>6} | {'目标函数':>12} | {'期望利润':>12} | {'CVaR':>12} | {'最差场景':>12} | {'S_sat':>8} | {'状态':>10}")
+        logger.info("-" * 100)
     
     best_w = 0.5
     best_result = None
@@ -437,23 +457,36 @@ def grid_search_w(
     
     results = []
     
+    # 导入竞争力计算函数
+    from src.models.performance import (
+        compute_ts_raw, compute_chemistry, compute_ts_adj, 
+        wins_from_strength, compute_competitiveness
+    )
+    
     for i, w in enumerate(w_values):
-        if verbose:
-            logger.info(f"")
-            logger.info(f">>> 求解 w={w:.3f} ({i+1}/{n_total}) <<<")
-        
         result = solver.solve(
             state=state,
             scenario_set=scenario_set,
             w=w,
             params=params,
             config=config,
-            verbose=verbose,  # 传递 verbose 参数
+            verbose=False,  # 内部求解不输出
         )
+        
+        # 计算竞争力 S_sat (Eq. 22)
+        ts_raw = compute_ts_raw(state.roster)
+        chem = compute_chemistry(state.chemistry)
+        ts_adj = compute_ts_adj(ts_raw, chem, 1.0, 1.0)
+        wins = wins_from_strength(ts_adj)
+        s_sat = compute_competitiveness(wins)
+        
+        # 检查竞争力可行性
+        is_feasible = s_sat >= s_min if enforce_competitiveness else True
         
         results.append((w, result))
         
-        is_new_best = result.objective_value > best_objective
+        # 只在可行解中选择最优 (修复 I5: 过滤违反竞争力约束的解)
+        is_new_best = is_feasible and result.objective_value > best_objective
         if is_new_best:
             best_objective = result.objective_value
             best_w = w
@@ -461,16 +494,31 @@ def grid_search_w(
         
         # 每个 w 值都输出详细结果
         if verbose:
-            status = "★新最优" if is_new_best else "已评估"
+            if is_new_best:
+                status = "★新最优"
+            elif not is_feasible:
+                status = "✗不可行"
+            else:
+                status = "已评估"
             logger.info(
                 f"{w:>6.3f} | {result.objective_value:>12.4f} | "
                 f"{result.expected_profit:>10.2f}M | {result.cvar_profit:>10.2f}M | "
-                f"{result.worst_case_profit:>10.2f}M | {status:>8}"
+                f"{result.worst_case_profit:>10.2f}M | {s_sat:>8.3f} | {status:>10}"
             )
     
     if verbose:
-        logger.info("-" * 90)
-        logger.info(f"网格搜索完成: w*={best_w:.3f}, 最优目标值={best_objective:.4f}")
+        logger.info("-" * 100)
+        if best_result is None:
+            logger.warning(f"网格搜索完成: 未找到满足竞争力约束 (S_sat >= {s_min}) 的可行解!")
+            # 回退到最大目标值的解（即使不可行）
+            for w, result in results:
+                if result.objective_value > best_objective:
+                    best_objective = result.objective_value
+                    best_w = w
+                    best_result = result
+            logger.warning(f"  回退到最大目标值解: w={best_w:.3f}, 目标值={best_objective:.4f}")
+        else:
+            logger.info(f"网格搜索完成: w*={best_w:.3f}, 最优目标值={best_objective:.4f}")
         # 输出最优解的决策变量
         if best_result and best_result.decision:
             d = best_result.decision

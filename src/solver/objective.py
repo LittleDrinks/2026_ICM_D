@@ -5,8 +5,11 @@
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Dict, List, Optional, Tuple, Any, TYPE_CHECKING
 import numpy as np
+
+if TYPE_CHECKING:
+    from src.scenarios.ambiguity import MomentAmbiguitySet
 
 from src.core.state import State
 from src.core.types import Decision, SolverStatus
@@ -171,6 +174,44 @@ def compute_scenario_objectives(
     return profits
 
 
+def compute_scenario_perf(
+    state: State,
+    decision: Decision,
+    scenario: ScenarioParameters,
+    params: ConfigurableParameters,
+) -> float:
+    """
+    计算单个场景的绩效 Perf_t (Eq. 19)
+    
+    LaTeX notation:
+      Perf_t = f_perf(TS_adj,t)
+    
+    Args:
+        state: 当前状态
+        decision: 当前决策
+        scenario: 场景参数
+        params: 可配置参数
+        
+    Returns:
+        perf: 场景绩效值 [0, 1]
+    """
+    # 计算调整后团队强度
+    ts_raw = compute_ts_raw(state.roster)
+    chem = compute_chemistry(state.chemistry)
+    injury_dro = compute_injury_dro(
+        roster=state.roster,
+        scenario_injury_rates=scenario.injury_rates,
+    )
+    staff = compute_staff_effect()
+    ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+    
+    # f_perf 映射: 归一化团队强度作为绩效
+    # 可修改：论文未给出具体形式，使用 logistic 映射
+    perf = 1.0 / (1.0 + np.exp(-0.05 * (ts_adj - 50)))
+    
+    return float(perf)
+
+
 def compute_objective(
     state: State,
     decision: Decision,
@@ -182,26 +223,33 @@ def compute_objective(
     include_terminal: bool = False,
     discount_rate: float = 0.10,
     remaining_horizon: int = 0,
-    cvar_as_constraint: bool = True,  # T022: CVaR 作为硬约束
+    use_dro: bool = True,  # 是否使用 DRO 内层最坏期望
+    ambiguity_set: Optional['MomentAmbiguitySet'] = None,
 ) -> Tuple[float, Dict[str, float]]:
     """
-    计算目标函数值 (T022 更新)
+    计算目标函数值 (Eq. 30)
     
-    论文公式:
-    - 若 cvar_as_constraint=True:  J = E[Profit] (CVaR 作为硬约束 Eq. 28-29)
-    - 若 cvar_as_constraint=False: J = w * E[Profit] + (1-w) * CVaR_alpha(Profit)
+    论文公式 (修复 I1/I2):
+      J = max_x min_{P∈P} E_P[Σ γ^t (w·Profit_t + (1-w)·Perf_t)] + Val_long,H
+    
+    LaTeX notation:
+      max_{\bm{x}} min_{P \in \mathcal{P}}
+      \mathbb{E}_P\left[\sum_{t=0}^{H-1} \gamma^t
+        \big(w \cdot \text{Profit}_t + (1-w) \cdot \text{Perf}_t\big)\right]
+      + \text{Val}_{\text{long},H}
     
     Args:
         state: 当前状态
         decision: 当前决策
         scenario_set: 场景集
-        w: 风险偏好权重 [0, 1]
+        w: 利润-绩效权衡参数 [0, 1]
         params: 固定参数
         config: 可配置参数
         include_terminal: 是否包含终端价值
         discount_rate: 折现率
         remaining_horizon: 剩余期数
-        cvar_as_constraint: CVaR 是否作为硬约束处理（论文要求 = True）
+        use_dro: 是否使用 DRO 内层最坏期望 (论文 Eq. 30 要求 True)
+        ambiguity_set: 矩基模糊集 (用于 DRO)
         
     Returns:
         (objective, details): 目标函数值和详细分解
@@ -209,23 +257,40 @@ def compute_objective(
     # 计算各场景利润
     profits = compute_scenario_objectives(state, decision, scenario_set, config)
     
-    # 期望利润
+    # 计算各场景绩效 (修复 I1: 加入 Perf 项)
+    perfs = np.zeros(scenario_set.size)
+    for i, scenario in enumerate(scenario_set):
+        perfs[i] = compute_scenario_perf(state, decision, scenario, config)
+    
+    # 计算加权目标: w * Profit + (1-w) * Perf (Eq. 30)
+    weighted_values = w * profits + (1 - w) * perfs
+    
+    # 期望值
     probs = scenario_set.get_probabilities()
     expected_profit = float(np.dot(probs, profits))
+    expected_perf = float(np.dot(probs, perfs))
+    expected_weighted = float(np.dot(probs, weighted_values))
     
-    # CVaR
+    # DRO 内层最坏期望 (修复 I2: min_{P∈P} E_P[...])
+    if use_dro and ambiguity_set is not None:
+        try:
+            # 计算最坏情况期望
+            worst_exp, _, _ = ambiguity_set.worst_case_expectation(
+                g=lambda xi: float(np.dot(probs, weighted_values * (1 + 0.1 * xi[:len(weighted_values)]))),
+                n_samples=500,
+                maximize=False,
+            )
+            objective = worst_exp
+        except Exception:
+            # 回退到普通期望
+            objective = expected_weighted
+    else:
+        objective = expected_weighted
+    
+    # CVaR (用于诊断，不作为目标项)
     cvar = scenario_set.cvar(profits, alpha=params.alpha)
     
-    # 目标函数计算 (T022)
-    if cvar_as_constraint:
-        # CVaR 作为硬约束时，目标仅为期望利润
-        # CVaR 约束由 constraints.py 处理
-        objective = expected_profit
-    else:
-        # 原加权目标（向后兼容）
-        objective = w * expected_profit + (1 - w) * cvar
-    
-    # 终端价值（如果需要）
+    # 终端价值 (Eq. 29)
     terminal_value = 0.0
     if include_terminal and remaining_horizon > 0:
         terminal_value = compute_terminal_value(state)
@@ -235,12 +300,15 @@ def compute_objective(
     
     details = {
         'expected_profit': expected_profit,
+        'expected_perf': expected_perf,
+        'expected_weighted': expected_weighted,
         'cvar': cvar,
         'worst_case_profit': float(np.min(profits)),
         'best_case_profit': float(np.max(profits)),
         'profit_std': float(np.sqrt(scenario_set.variance(profits))),
         'terminal_value': terminal_value,
         'w': w,
+        'use_dro': use_dro,
     }
     
     return objective, details

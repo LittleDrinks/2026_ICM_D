@@ -250,12 +250,13 @@ def compute_total_revenue(
     *,
     m_macro: float = 1.0,
     s_sat: Optional[float] = None,
+    include_extensions: bool = False,  # 修复 I5: 扩展项开关，默认关闭以符合论文
 ) -> float:
     """
     总收入计算 (Eq. 25)
     
     LaTeX notation:
-      Rev_t = M_{macro,t} * S_{sat}(Wins_t) * (TV_t + Gate_t + Merc_t) + R_{star,t}
+      Rev_t = M_{macro,t} \cdot S_{sat}(Wins_t) \cdot (TV_t + Gate_t + Merc_t) + R_{star,t}
     
     符号定义:
       - M_{macro,t}: 宏观经济乘数 (Eq. 20)
@@ -265,9 +266,10 @@ def compute_total_revenue(
       - Merc_t: 商品收入 (Eq. 24)
       - R_{star,t}: 明星球员收入 (Eq. 21)
     
-    注意:
+    注意 (修复 I5):
       - 场馆收入 (Venue) 和赞助收入 (Sponsor) 是代码扩展，非论文原公式
-      - 这些扩展收入也受 M_macro * S_sat 调制以保持一致性
+      - 默认 include_extensions=False 以符合论文 1:1 复刻要求
+      - 设置 include_extensions=True 启用扩展收入项
     
     Args:
         state: 当前状态
@@ -275,6 +277,7 @@ def compute_total_revenue(
         wins: 预期胜场
         m_macro: 宏观经济乘数 M_{macro,t}（默认 1.0，应由调用方提供）
         s_sat: 饱和度 S_{sat,t}（若为 None，则从 state 获取）
+        include_extensions: 是否包含非论文扩展收入项 (默认 False)
         
     Returns:
         Revenue_t: 总收入 ($M/月)
@@ -298,26 +301,28 @@ def compute_total_revenue(
         brand_value=state.market.brand_value,
     )
     
-    # 扩展收入（非论文原公式，保留向后兼容）
-    sponsor = compute_sponsor_revenue(
-        merch=decision.merch,
-        tv_revenue=state.market.tv_revenue,
-        wins=wins,
-    )
-    
-    venue = compute_venue_revenue(
-        venue=decision.venue,
-        market_saturation=1.0,  # 统一在 Eq.25 应用
-    )
-    
     # TV 收入（联盟分成，按月）
     tv_monthly = state.market.tv_revenue / 12
     
     # 明星收入 (Eq. 21) - 不受 M_macro * S_sat 调制
     r_star = compute_star_revenue(state.roster)
     
-    # Eq. 25: Rev_t = M_macro * S_sat * (TV + Gate + Merc + [扩展]) + R_star
-    base_revenue = tv_monthly + gate + merch + sponsor + venue
+    # Eq. 25: Rev_t = M_macro * S_sat * (TV + Gate + Merc) + R_star
+    base_revenue = tv_monthly + gate + merch
+    
+    # 扩展收入项 (修复 I5: 默认关闭)
+    if include_extensions:
+        sponsor = compute_sponsor_revenue(
+            merch=decision.merch,
+            tv_revenue=state.market.tv_revenue,
+            wins=wins,
+        )
+        venue = compute_venue_revenue(
+            venue=decision.venue,
+            market_saturation=1.0,
+        )
+        base_revenue += sponsor + venue
+    
     modulated_revenue = m_macro * s_sat * base_revenue
     
     return modulated_revenue + r_star

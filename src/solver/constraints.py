@@ -145,9 +145,7 @@ def cvar_aux_constraint(
 
 
 def cvar_budget_constraint(
-    profit_scenarios: np.ndarray,
-    probabilities: np.ndarray,
-    salary_scenarios: np.ndarray,
+    roster_salaries: np.ndarray,
     durability_scenarios: np.ndarray,
     alpha: float = 0.95,
     eta: float = 0.25,
@@ -155,59 +153,80 @@ def cvar_budget_constraint(
     tau: float = 0.5,
 ) -> CVaRConstraintResult:
     """
-    CVaR 预算硬约束 (Eq. 28-29) - T003/T006
+    CVaR 预算硬约束 (Eq. 32-33) - 修复 I3
     
-    论文公式:
-    ζ_t + (1/(1-α)|Ω|) Σ_ω ν_t^ω ≤ η · Cap_t  (Eq. 28)
-    ν_t^ω ≥ (Σ_i Sal_i · I(Dur_i^ω < τ)) - ζ_t  (Eq. 29)
-    ν_t^ω ≥ 0
+    论文公式 (修正后):
+    
+    LaTeX notation:
+      主约束 (Eq. 32):
+        \zeta_t + \frac{1}{(1-\alpha)|\Omega|} \sum_{\omega \in \Omega} \nu_t^\omega
+        \le \eta \cdot Cap_t
+      
+      辅助约束 (Eq. 33):
+        \nu_t^\omega \ge \left(
+          \sum_{i \in \mathcal{I}_t} Sal_{i,t} \cdot \mathbb{I}(Dur_{i,t}^\omega < \tau)
+        \right) - \zeta_t
+        \nu_t^\omega \ge 0
+    
+    符号定义:
+      - \zeta_t: VaR 辅助变量
+      - \nu_t^\omega: 场景 \omega 的 CVaR 辅助变量
+      - Sal_{i,t}: 球员 i 的薪资
+      - Dur_{i,t}^\omega: 场景 \omega 的耐久性
+      - \tau: 耐久性阈值 (低于此值视为伤病)
+      - \alpha = 0.95: CVaR 置信水平
+      - \eta = 0.25: 风险预算比例
     
     Args:
-        profit_scenarios: 各场景利润 [n_scenarios]
-        probabilities: 各场景概率 [n_scenarios]
-        salary_scenarios: 各场景薪资损失 [n_scenarios] (受伤球员薪资)
+        roster_salaries: 球员薪资数组 [n_players]
         durability_scenarios: 各场景耐久性 [n_scenarios, n_players]
         alpha: CVaR 置信水平
         eta: 风险预算比例
         cap: 工资帽 ($M)
-        tau: 耐久性阈值
+        tau: 耐久性阈值 [0, 1]
         
     Returns:
         CVaRConstraintResult: CVaR 约束计算结果
     """
-    n_scenarios = len(profit_scenarios)
+    n_scenarios = durability_scenarios.shape[0]
+    n_players = len(roster_salaries)
     
-    # 计算每个场景的薪资损失 (伤病球员薪资)
-    # salary_scenarios 已经是计算好的薪资损失
+    # 计算每个场景的伤病薪资损失 (Eq. 33 内层)
+    # L_\omega = \sum_i Sal_i \cdot I(Dur_i^\omega < \tau)
+    salary_losses = np.zeros(n_scenarios)
+    for omega in range(n_scenarios):
+        injury_mask = durability_scenarios[omega, :] < tau
+        salary_losses[omega] = np.sum(roster_salaries * injury_mask)
     
-    # 计算 CVaR
-    cvar, var = cvar_value(profit_scenarios, probabilities, alpha)
+    # 计算 VaR (\zeta): (1-alpha) 分位数
+    sorted_losses = np.sort(salary_losses)
+    var_idx = int(np.ceil((1 - alpha) * n_scenarios)) - 1
+    var_idx = max(0, min(var_idx, n_scenarios - 1))
+    zeta = sorted_losses[var_idx] if n_scenarios > 0 else 0.0
     
-    # CVaR 辅助变量
-    zeta = var  # ζ = VaR
+    # 计算辅助变量 \nu_t^\omega (Eq. 33)
+    # \nu_t^\omega = max(0, L_\omega - \zeta)
+    nu_scenarios = np.maximum(0, salary_losses - zeta)
     
-    # ν_ω = max(0, loss_ω - ζ)
-    nu_scenarios = np.maximum(0, salary_scenarios - zeta)
-    
-    # CVaR 预算
-    budget = eta * cap
-    
-    # 实际 CVaR 值
-    cvar_actual = zeta + (1 / ((1 - alpha) * n_scenarios)) * np.sum(nu_scenarios)
+    # CVaR 预算约束 (Eq. 32)
+    # CVaR = \zeta + (1/((1-\alpha)|\Omega|)) * \sum_\omega \nu_\omega
+    cvar_budget = eta * cap
+    cvar_actual = zeta + (1.0 / ((1 - alpha) * n_scenarios)) * np.sum(nu_scenarios) if n_scenarios > 0 else 0.0
     
     # 预算裕度
-    budget_slack = budget - cvar_actual
+    budget_slack = cvar_budget - cvar_actual
     
-    # 激活率 (有多少场景的 ν_ω > 0)
+    # 激活率 (有多少场景的 \nu_\omega > 0)
     n_active = np.sum(nu_scenarios > 1e-6)
-    activation_rate = n_active / n_scenarios
+    activation_rate = n_active / n_scenarios if n_scenarios > 0 else 0.0
     
     # 约束是否激活 (binding): 裕度接近 0
     is_active = budget_slack < 1e-4
     
+    # 返回 CVaR 值 (伤病薪资损失的 CVaR)
     return CVaRConstraintResult(
-        cvar_value=cvar,
-        var_value=var,
+        cvar_value=cvar_actual,
+        var_value=zeta,
         zeta=zeta,
         nu_scenarios=nu_scenarios,
         budget_slack=budget_slack,
@@ -523,28 +542,35 @@ except ImportError:
 def build_cvar_budget_constraints_cvxpy(
     zeta: 'cp.Variable',
     nu: 'cp.Variable',
-    salary_loss_scenarios: np.ndarray,
+    roster_salaries: np.ndarray,
+    durability_scenarios: np.ndarray,
     cap: float,
     alpha: float = 0.95,
     eta: float = 0.25,
+    tau: float = 0.5,
 ) -> Tuple[List, str]:
     """
-    构建 CVaR 预算硬约束的 CVXPY 表达式 (Eq. 28-29)
+    构建 CVaR 预算硬约束的 CVXPY 表达式 (Eq. 32-33) - 修复 I3
     
-    主约束 (Eq. 28):
-        ζ + (1/((1-α)|Ω|)) * Σ_ω ν_ω ≤ η * Cap
-    
-    辅助约束 (Eq. 29):
-        ν_ω ≥ L_ω - ζ  (∀ω)
-        ν_ω ≥ 0        (∀ω)
+    LaTeX notation:
+      主约束 (Eq. 32):
+        \zeta + \frac{1}{(1-\alpha)|\Omega|} \sum_{\omega} \nu_\omega \le \eta \cdot Cap
+      
+      辅助约束 (Eq. 33):
+        \nu_\omega \ge L_\omega - \zeta  \quad (\forall \omega)
+        \nu_\omega \ge 0                 \quad (\forall \omega)
+      
+      其中 L_\omega = \sum_i Sal_i \cdot \mathbb{I}(Dur_i^\omega < \tau)
     
     Args:
         zeta: CVaR 辅助变量 ζ (标量)
         nu: 各场景辅助变量 ν_ω (向量, 长度 = |Ω|)
-        salary_loss_scenarios: 各场景的薪资损失 L_ω
+        roster_salaries: 球员薪资 [n_players]
+        durability_scenarios: 各场景耐久性 [n_scenarios, n_players]
         cap: 工资帽
         alpha: CVaR 置信水平
         eta: 风险预算比例
+        tau: 耐久性阈值
         
     Returns:
         (constraints, constraint_name): CVXPY 约束列表和主约束名称
@@ -552,17 +578,23 @@ def build_cvar_budget_constraints_cvxpy(
     if not CVXPY_AVAILABLE:
         raise ImportError("CVXPY is required for building CVaR constraints")
     
-    n_scenarios = len(salary_loss_scenarios)
+    n_scenarios = durability_scenarios.shape[0]
     budget = eta * cap
+    
+    # 计算每个场景的伤病薪资损失 L_\omega (Eq. 33 内层)
+    salary_loss_scenarios = np.zeros(n_scenarios)
+    for omega in range(n_scenarios):
+        injury_mask = durability_scenarios[omega, :] < tau
+        salary_loss_scenarios[omega] = np.sum(roster_salaries * injury_mask)
     
     constraints = []
     
-    # 主约束 (Eq. 28): ζ + (1/((1-α)|Ω|)) * Σ_ω ν_ω ≤ η * Cap
+    # 主约束 (Eq. 32): ζ + (1/((1-α)|Ω|)) * Σ_ω ν_ω ≤ η * Cap
     cvar_expr = zeta + (1.0 / ((1 - alpha) * n_scenarios)) * cp.sum(nu)
     main_constraint = cvar_expr <= budget
     constraints.append(main_constraint)
     
-    # 辅助约束 (Eq. 29): ν_ω ≥ L_ω - ζ
+    # 辅助约束 (Eq. 33): ν_ω ≥ L_ω - ζ
     for omega in range(n_scenarios):
         constraints.append(nu[omega] >= salary_loss_scenarios[omega] - zeta)
     

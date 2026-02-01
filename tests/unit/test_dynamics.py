@@ -98,40 +98,45 @@ class TestUpdateStreak:
 
 
 class TestUpdatePPS:
-    """测试 Eq. 9: PPS 更新"""
+    """测试 Eq. 9: PPS 更新 (修复 I6: 外生输入驱动)"""
     
     def test_pps_development(self, sample_player):
-        """球员发展"""
+        """球员发展 - 使用外生 delta_pps"""
         new_pps = update_pps(
             player=sample_player,
-            training_effect=1.0,
+            delta_pps=1.0,  # 外生 PPS 变化
             injury_effect=0.0,
         )
-        # 年轻球员：训练增益
+        # 应该增加 1.0
         assert 0 <= new_pps <= 100
+        assert abs(new_pps - (sample_player.pps + 1.0)) < 0.01
 
 
 class TestUpdatePotential:
-    """测试 Eq. 10: 潜力更新"""
+    """测试 Eq. 10: 潜力更新 (修复 I6: 使用论文 Eq. 14 公式)"""
     
     def test_potential_decay(self, sample_player):
-        """潜力自然衰减"""
-        new_pot = update_potential(player=sample_player, development_bonus=0.0)
-        # 潜力应该略有下降（衰减）
-        assert new_pot <= sample_player.potential + 0.01
+        """潜力更新使用论文公式"""
+        new_pot = update_potential(
+            player=sample_player,
+            pps_next=sample_player.pps,  # 使用当前 PPS
+            i_dur_next=0.9,  # 耐久性乘数
+        )
+        # 潜力应在合理范围内
+        assert 0 <= new_pot <= 150
 
 
 class TestUpdateDurability:
-    """测试 Eq. 11: 耐久性更新"""
+    """测试 Eq. 11: 耐久性更新 (修复 I6: 场景驱动)"""
     
     def test_durability_recovery(self, sample_player):
         """健康时耐久性恢复"""
-        new_dur = update_durability(player=sample_player, injury_occurred=False)
+        new_dur = update_durability(player=sample_player, injury_event=False)
         assert new_dur >= sample_player.durability or new_dur >= 99.5  # 接近上限时可能不变
     
     def test_durability_after_injury(self, sample_player):
         """受伤后耐久性下降"""
-        new_dur = update_durability(player=sample_player, injury_occurred=True)
+        new_dur = update_durability(player=sample_player, injury_event=True)
         assert new_dur < sample_player.durability
 
 
