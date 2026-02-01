@@ -1,0 +1,236 @@
+"""
+输入参数定义: Table 1 参数及配置
+
+论文章节: Table 1 (Input Parameters)
+"""
+
+from dataclasses import dataclass, field
+from typing import List, Optional
+from pathlib import Path
+import yaml
+
+
+@dataclass
+class FixedParameters:
+    """
+    论文 Table 1 中的固定参数
+    
+    Attributes:
+        H: 规划期限 (月)
+        delta_t: 时间步长 (月)
+        T0: 竞争力窗口 (月)
+        alpha: CVaR 置信水平 (Eq. 17-18)
+        eta: 风险预算
+        S_min: 最低竞争力阈值
+        r_debt: 债务利率 (年化)
+        min_dscr: 最低偿债覆盖率
+        roster_min: 最少阵容人数
+        roster_max: 最多阵容人数
+    """
+    # 时间范围
+    H: int = 120              # 规划期限 (月) = 10 years
+    delta_t: int = 1          # 时间步长 (月)
+    T0: int = 24              # 竞争力窗口 (月) = 2 years
+    
+    # 风险参数 (Eq. 17-18)
+    alpha: float = 0.95       # CVaR 置信水平
+    eta: float = 0.25         # 风险预算
+    
+    # 竞争力约束
+    S_min: float = 0.48       # 最低竞争力阈值
+    
+    # 财务约束
+    r_debt: float = 0.05      # 债务利率 (年化)
+    min_dscr: float = 1.2     # 最低偿债覆盖率 (Debt Service Coverage Ratio)
+    D_max: float = 500.0      # 最大债务限额 ($M)
+    
+    # 阵容约束
+    roster_min: int = 12      # 最少阵容人数
+    roster_max: int = 15      # 最多阵容人数
+    
+    def __post_init__(self):
+        """验证参数范围"""
+        assert self.H > 0, f"H must be > 0, got {self.H}"
+        assert self.delta_t > 0, f"delta_t must be > 0, got {self.delta_t}"
+        assert 0 < self.T0 <= self.H, f"T0 must be in (0, H], got {self.T0}"
+        assert 0 < self.alpha < 1, f"alpha must be in (0, 1), got {self.alpha}"
+        assert 0 < self.eta < 1, f"eta must be in (0, 1), got {self.eta}"
+        assert 0 < self.S_min < 1, f"S_min must be in (0, 1), got {self.S_min}"
+
+
+@dataclass
+class ConfigurableParameters:
+    """
+    可配置/估计的参数
+    
+    Attributes:
+        a0: 胜场映射截距 (Eq. 1)
+        a1: 胜场映射斜率 (Eq. 1)
+        chem_base: 化学基础系数 (Eq. 5)
+        chem_streak: 连胜增益 (Eq. 5)
+        chem_stability: 稳定性增益 (Eq. 5)
+        coach_effect: 教练系数 (Eq. 7)
+        sat_alpha: 饱和度计算参数
+        sat_beta: 饱和度计算参数
+        n_scenarios: 场景数量
+        random_seed: 随机种子
+        bundle_max_iter: Bundle Method 最大迭代
+        bundle_tol: 收敛容差
+        bundle_step: 步长参数
+    """
+    # 绩效模型参数 (Eq. 1)
+    a0: float = 0.0           # 胜场映射截距
+    a1: float = 1.0           # 胜场映射斜率
+    
+    # 化学反应参数 (Eq. 5)
+    chem_base: float = 1.0    # 化学基础系数
+    chem_streak: float = 0.05 # 连胜增益
+    chem_stability: float = 0.02  # 稳定性增益
+    
+    # 教练效应参数 (Eq. 7)
+    coach_effect: float = 1.0 # 教练系数
+    
+    # 饱和度参数
+    sat_alpha: float = 0.5    # 饱和度计算参数
+    sat_beta: float = 0.3     # 饱和度计算参数
+    
+    # 场景生成
+    n_scenarios: int = 100    # 场景数量 |Ω|
+    random_seed: int = 42     # 随机种子
+    
+    # 优化器参数
+    bundle_max_iter: int = 100  # Bundle Method 最大迭代
+    bundle_tol: float = 1e-4    # 收敛容差
+    bundle_step: float = 0.1    # 步长参数
+    
+    # w* 网格搜索参数
+    w_grid_min: float = 0.0     # 权重下界
+    w_grid_max: float = 1.0     # 权重上界
+    w_grid_step: float = 0.05   # 网格步长
+    
+    def __post_init__(self):
+        """验证参数范围"""
+        assert self.n_scenarios > 0, f"n_scenarios must be > 0, got {self.n_scenarios}"
+        assert self.bundle_max_iter > 0, f"bundle_max_iter must be > 0, got {self.bundle_max_iter}"
+        assert self.bundle_tol > 0, f"bundle_tol must be > 0, got {self.bundle_tol}"
+        assert 0 <= self.w_grid_min < self.w_grid_max <= 1, "w_grid range must be in [0, 1]"
+
+
+@dataclass
+class InitialStateParameters:
+    """
+    初始状态 S_0 参数
+    
+    Attributes:
+        initial_cash: 初始现金 ($M)
+        initial_debt: 初始债务 ($M)
+        cap_2026: 2025-26 工资帽 ($M)
+        cap_growth: 工资帽年增长率
+        roster_file: 阵容文件路径（可选）
+        initial_fan_sat: 初始球迷满意度
+        initial_brand: 初始品牌价值 ($M)
+    """
+    # 财务
+    initial_cash: float = 50.0     # 初始现金 ($M)
+    initial_debt: float = 100.0    # 初始债务 ($M)
+    
+    # 联盟
+    cap_2026: float = 140.0        # 2025-26 工资帽 ($M)
+    cap_growth: float = 0.05       # 工资帽年增长率
+    
+    # 阵容 (从文件加载或模拟)
+    roster_file: Optional[str] = None
+    
+    # 市场
+    initial_fan_sat: float = 0.7   # 初始球迷满意度
+    initial_brand: float = 3000.0  # 初始品牌价值 ($M)
+    
+    def __post_init__(self):
+        """验证参数范围"""
+        assert self.initial_cash >= 0, f"initial_cash must be >= 0, got {self.initial_cash}"
+        assert self.initial_debt >= 0, f"initial_debt must be >= 0, got {self.initial_debt}"
+        assert self.cap_2026 > 0, f"cap_2026 must be > 0, got {self.cap_2026}"
+        assert 0 <= self.initial_fan_sat <= 1, f"initial_fan_sat must be in [0, 1], got {self.initial_fan_sat}"
+
+
+@dataclass
+class InputParameters:
+    """
+    完整输入参数集 (Table 1)
+    
+    Attributes:
+        fixed: 固定参数
+        configurable: 可配置参数
+        initial: 初始状态参数
+    """
+    fixed: FixedParameters = field(default_factory=FixedParameters)
+    configurable: ConfigurableParameters = field(default_factory=ConfigurableParameters)
+    initial: InitialStateParameters = field(default_factory=InitialStateParameters)
+    
+    @classmethod
+    def from_yaml(cls, path: str) -> 'InputParameters':
+        """
+        从 YAML 配置文件加载
+        
+        Args:
+            path: YAML 文件路径
+            
+        Returns:
+            InputParameters: 输入参数对象
+        """
+        with open(path, 'r', encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+        
+        fixed = FixedParameters(**data.get('fixed', {}))
+        configurable = ConfigurableParameters(**data.get('configurable', {}))
+        initial = InitialStateParameters(**data.get('initial', {}))
+        
+        return cls(fixed=fixed, configurable=configurable, initial=initial)
+    
+    def to_yaml(self, path: str) -> None:
+        """
+        保存到 YAML 配置文件
+        
+        Args:
+            path: YAML 文件路径
+        """
+        from dataclasses import asdict
+        data = {
+            'fixed': asdict(self.fixed),
+            'configurable': asdict(self.configurable),
+            'initial': asdict(self.initial),
+        }
+        
+        with open(path, 'w', encoding='utf-8') as f:
+            yaml.safe_dump(data, f, default_flow_style=False, allow_unicode=True)
+    
+    def validate(self) -> List[str]:
+        """
+        验证参数完整性
+        
+        Returns:
+            List[str]: 错误列表（空列表表示验证通过）
+        """
+        errors = []
+        
+        # 固定参数验证
+        if not 0 < self.fixed.alpha < 1:
+            errors.append("alpha must be in (0, 1)")
+        if not 0 < self.fixed.eta < 1:
+            errors.append("eta must be in (0, 1)")
+        if not 0 < self.fixed.S_min < 1:
+            errors.append("S_min must be in (0, 1)")
+        
+        # 可配置参数验证
+        if self.configurable.n_scenarios <= 0:
+            errors.append("n_scenarios must be > 0")
+        if self.configurable.bundle_tol <= 0:
+            errors.append("bundle_tol must be > 0")
+        
+        # 初始状态验证
+        if self.initial.initial_cash < 0:
+            errors.append("initial_cash must be >= 0")
+        if self.initial.initial_debt < 0:
+            errors.append("initial_debt must be >= 0")
+        
+        return errors

@@ -1,0 +1,247 @@
+"""
+占位符函数: 论文未明确参数化的函数
+
+论文章节: Various
+
+这些函数在论文中未给出具体形式，采用标准化实现。
+所有函数都标记为"可修改"，参数可配置。
+"""
+
+from typing import Optional
+import numpy as np
+
+from src.core.types import TicketingDecision, MerchDecision, VenueDecision
+
+
+def f_perf(
+    ts_adj: float,
+    *,
+    k: float = 0.1,
+    x0: float = 50.0,
+) -> float:
+    """
+    绩效映射函数 (Eq. 7 的一部分)
+    
+    # 可修改：占位符实现
+    # 默认使用 logistic 函数，参数可配置
+    # 论文未给出具体形式，此处采用标准 S 型曲线
+    
+    f_perf(TS_adj) = 1 / (1 + exp(-k * (TS_adj - x0)))
+    
+    Args:
+        ts_adj: 调整后团队强度 TS_adj,t
+        k: logistic 斜率参数
+        x0: logistic 中点参数
+    
+    Returns:
+        Perf_t: 绩效值 [0, 1]
+    """
+    return 1.0 / (1.0 + np.exp(-k * (ts_adj - x0)))
+
+
+def f_gate(
+    x_tick: TicketingDecision,
+    s_sat: float,
+    *,
+    base_revenue: float = 100.0,
+) -> float:
+    """
+    门票收入函数 (对应 Gate_t)
+    
+    # 可修改：占位符实现
+    # 默认使用线性乘数模型
+    
+    f_gate(x_tick, s_sat) = base * s_sat * price_effect
+    
+    Args:
+        x_tick: 票务决策变量
+        s_sat: 饱和度 [0, 1]
+        base_revenue: 基准门票收入 ($M)
+    
+    Returns:
+        Gate_t: 门票收入 ($M)
+    """
+    price_effect = x_tick.effective_price_index
+    
+    # 考虑价格弹性：高票价降低需求
+    demand_curve = 1.2 - 0.2 * x_tick.p_reg
+    
+    return base_revenue * s_sat * price_effect * demand_curve
+
+
+def f_merc(
+    x_merc: MerchDecision,
+    s_sat: float,
+    *,
+    base_revenue: float = 50.0,
+) -> float:
+    """
+    商品收入函数 (对应 Merc_t)
+    
+    # 可修改：占位符实现
+    # 默认使用线性乘数模型，赞助商数量有加成
+    
+    f_merc(x_merc, s_sat) = base * s_sat * p_merc * (1 + 0.1 * n_spon)
+    
+    Args:
+        x_merc: 商品决策变量
+        s_sat: 饱和度 [0, 1]
+        base_revenue: 基准商品收入 ($M)
+    
+    Returns:
+        Merc_t: 商品收入 ($M)
+    """
+    sponsor_bonus = 1 + 0.1 * x_merc.n_spon
+    return base_revenue * s_sat * x_merc.p_merc * sponsor_bonus
+
+
+def f_venue(
+    x_ven: VenueDecision,
+    s_sat: float,
+    *,
+    ad_revenue_per_slot: float = 0.2,
+    food_base: float = 20.0,
+) -> float:
+    """
+    场馆收入函数 (对应 Venue_t)
+    
+    # 可修改：占位符实现
+    # 广告收入 + 餐饮收入
+    
+    f_venue(x_ven, s_sat) = n_ads * ad_rev + food_base * p_food * s_sat
+    
+    Args:
+        x_ven: 场馆决策变量
+        s_sat: 饱和度 [0, 1]
+        ad_revenue_per_slot: 每广告位收入 ($M)
+        food_base: 基准餐饮收入 ($M)
+    
+    Returns:
+        Venue_t: 场馆收入 ($M)
+    """
+    ad_revenue = x_ven.n_ads * ad_revenue_per_slot * s_sat
+    food_revenue = food_base * x_ven.p_food * s_sat
+    
+    return ad_revenue + food_revenue
+
+
+def g_injury(
+    loss: float,
+    *,
+    kappa: float = 0.1,
+) -> float:
+    """
+    伤病损失映射函数 (Eq. 6)
+    
+    # 可修改：占位符实现
+    # 默认使用指数衰减 g(l) = exp(-kappa * l)
+    
+    g(L_inj) = exp(-kappa * L_inj)
+    
+    Args:
+        loss: 伤病损失 L_inj,t [0, +inf)
+        kappa: 衰减参数 (越大，伤病影响越严重)
+    
+    Returns:
+        g(L): 伤病乘数 (0, 1]，1 表示无伤病影响
+    """
+    return float(np.exp(-kappa * loss))
+
+
+def f_demand(
+    price: float,
+    base_demand: float = 1.0,
+    *,
+    elasticity: float = -1.2,
+    price_baseline: float = 1.0,
+) -> float:
+    """
+    价格-需求函数
+    
+    # 可修改：占位符实现
+    # 默认使用等弹性需求函数
+    
+    f_demand(p) = base * (p / p0)^elasticity
+    
+    Args:
+        price: 价格乘数
+        base_demand: 基准需求
+        elasticity: 价格弹性（负值表示价格上涨需求下降）
+        price_baseline: 基准价格
+    
+    Returns:
+        demand: 需求量
+    """
+    if price <= 0:
+        return 0.0
+    return base_demand * (price / price_baseline) ** elasticity
+
+
+def f_saturation(
+    current_sat: float,
+    marketing_spend: float,
+    wins: float,
+    *,
+    alpha: float = 0.1,
+    beta: float = 0.01,
+    decay: float = 0.05,
+) -> float:
+    """
+    饱和度更新函数
+    
+    # 可修改：占位符实现
+    # 饱和度受营销支出和胜场影响
+    
+    s_{t+1} = s_t + alpha * marketing - decay * s_t + beta * wins / 82
+    
+    Args:
+        current_sat: 当前饱和度
+        marketing_spend: 营销支出 ($M)
+        wins: 胜场数
+        alpha: 营销效应系数
+        beta: 胜场效应系数
+        decay: 自然衰减率
+    
+    Returns:
+        s_{t+1}: 更新后饱和度 [0, 1]
+    """
+    delta = alpha * marketing_spend - decay * current_sat + beta * wins / 82
+    new_sat = current_sat + delta
+    return float(np.clip(new_sat, 0.0, 1.0))
+
+
+def f_fan_satisfaction(
+    wins: float,
+    ticket_price: float,
+    team_star_power: float,
+    *,
+    win_weight: float = 0.5,
+    price_weight: float = -0.2,
+    star_weight: float = 0.3,
+) -> float:
+    """
+    球迷满意度函数
+    
+    # 可修改：占位符实现
+    # 满意度受胜场、票价和明星效应影响
+    
+    sat = win_weight * wins/82 + price_weight * (price - 1) + star_weight * star_power
+    
+    Args:
+        wins: 胜场数
+        ticket_price: 票价乘数
+        team_star_power: 明星效应 [0, 1]
+        win_weight: 胜场权重
+        price_weight: 票价权重（负值）
+        star_weight: 明星权重
+    
+    Returns:
+        satisfaction: 满意度 [0, 1]
+    """
+    satisfaction = (
+        win_weight * wins / 82 +
+        price_weight * (ticket_price - 1) +
+        star_weight * team_star_power +
+        0.5  # 基础满意度
+    )
+    return float(np.clip(satisfaction, 0.0, 1.0))

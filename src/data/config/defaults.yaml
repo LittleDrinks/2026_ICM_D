@@ -1,0 +1,49 @@
+# NYK-ADMS 默认配置
+# 论文 Table 1 参数
+
+# 固定参数 (FR-A01~A10)
+fixed:
+  # 计划周期
+  H: 120           # 10年 = 120个月
+  delta_t: 1       # 月度决策
+
+  # 风险参数
+  alpha: 0.95      # CVaR 置信水平
+  eta: 0.25        # 模糊集半径
+
+  # 阈值
+  T_0: 24          # 锦标赛窗口: 24个月
+  S_min: 0.48      # 最低竞争力阈值
+
+  # 财务约束
+  D_max: 500       # 最大债务 (百万)
+  r_d: 0.05        # 年利率
+
+  # 薪资帽 (2024-25)
+  salary_cap: 140.588
+  luxury_tax_threshold: 170.814
+
+# 可调参数
+configurable:
+  # 场景生成
+  n_scenarios: 100
+  
+  # w* 网格搜索范围
+  w_grid_min: 0.0
+  w_grid_max: 1.0
+  w_grid_step: 0.05
+
+  # 求解器
+  max_iterations: 100
+  convergence_tol: 0.001
+  
+  # 阵容
+  roster_min: 12
+  roster_max: 15
+
+# 初始状态
+initial:
+  cash: 50.0       # 初始现金 (百万)
+  debt: 0.0        # 初始债务 (百万)
+  days_stable: 30  # 稳定天数
+  streak: 0        # 连胜/连败

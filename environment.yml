@@ -1,0 +1,19 @@
+# NYK-ADMS Decision Engine
+# Conda environment specification
+# Usage: conda env create -f environment.yml
+
+name: mcm
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - numpy>=1.24
+  - scipy>=1.10
+  - pandas>=2.0
+  - pyyaml>=6.0
+  - pytest>=7.0
+  - pip
+  - pip:
+    - cvxpy>=1.4
+    - highspy>=1.5

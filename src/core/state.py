@@ -1,0 +1,247 @@
+"""
+状态向量定义: S_t 及其组件
+
+论文章节: Section 3 (State Space), Eq. 8-15
+"""
+
+from dataclasses import dataclass, field
+from typing import Dict, Optional
+import numpy as np
+
+from .types import Position, ContractType
+
+
+@dataclass
+class PlayerState:
+    """
+    单个球员的状态属性 (Eq. 2-4, 12-15)
+    
+    Attributes:
+        player_id: 唯一标识符
+        name: 球员姓名
+        position: 位置 (PG/SG/SF/PF/C)
+        age: 年龄
+        experience: NBA 经验年数
+        pps: Player Performance Score [0, 100] (Eq. 2)
+        potential: 潜力系数 Pot [0.5, 1.5] (Eq. 3)
+        durability: 耐久性 Dur [0, 100] (Eq. 14)
+        salary: 当前赛季薪资 Sal ($M)
+        remaining_years: 剩余合同年限 Rem [0, 5] (Eq. 15)
+        contract_type: 合同类型枚举
+        is_injured: 是否受伤
+        injury_severity: 伤病严重程度 [0, 1]
+    """
+    player_id: str
+    name: str
+    position: Position
+    age: int
+    experience: int
+    
+    # 核心属性 (Eq. 2-4)
+    pps: float = 50.0
+    potential: float = 1.0
+    durability: float = 80.0
+    
+    # 合同属性
+    salary: float = 5.0
+    remaining_years: int = 2
+    contract_type: ContractType = ContractType.STANDARD
+    
+    # 状态标记
+    is_injured: bool = False
+    injury_severity: float = 0.0
+    
+    def __post_init__(self):
+        """验证参数范围"""
+        assert 0.0 <= self.pps <= 100.0, f"pps must be in [0, 100], got {self.pps}"
+        assert 0.5 <= self.potential <= 1.5, f"potential must be in [0.5, 1.5], got {self.potential}"
+        assert 0.0 <= self.durability <= 100.0, f"durability must be in [0, 100], got {self.durability}"
+        assert 0 <= self.remaining_years <= 5, f"remaining_years must be in [0, 5], got {self.remaining_years}"
+        assert 0.0 <= self.injury_severity <= 1.0, f"injury_severity must be in [0, 1], got {self.injury_severity}"
+
+
+@dataclass
+class ChemistryState:
+    """
+    团队化学反应状态变量 (Eq. 5, 10-11)
+    
+    Attributes:
+        streak: 当前连胜(+)/连败(-) Streak_t (Eq. 11)
+        days_stable: 阵容稳定天数 DaysStable_t (Eq. 10)
+        win_rate_recent: 近期胜率 [0, 1]
+        roster_changes: 本赛季交易次数
+    """
+    streak: int = 0
+    days_stable: int = 0
+    win_rate_recent: float = 0.5
+    roster_changes: int = 0
+    
+    def __post_init__(self):
+        """验证参数范围"""
+        assert 0.0 <= self.win_rate_recent <= 1.0, f"win_rate_recent must be in [0, 1], got {self.win_rate_recent}"
+        assert self.roster_changes >= 0, f"roster_changes must be >= 0, got {self.roster_changes}"
+
+
+@dataclass
+class FinancialState:
+    """
+    财务/资产负债状态 (Eq. 8-9)
+    
+    Attributes:
+        cash: 现金 Cash_t ($M) (Eq. 8)
+        debt: 债务 Debt_t ($M) (Eq. 9)
+        cumulative_profit: 累积利润 ($M)
+        salary_cap: 当前工资帽 Cap_t ($M)
+        luxury_tax_threshold: 奢侈税阈值 ($M)
+        apron: 硬上限 apron ($M)
+    """
+    cash: float = 50.0
+    debt: float = 100.0
+    cumulative_profit: float = 0.0
+    
+    # 联盟参数 (时变)
+    salary_cap: float = 140.0
+    luxury_tax_threshold: float = 170.0
+    apron: float = 189.0
+    
+    def __post_init__(self):
+        """验证参数范围"""
+        assert self.cash >= 0, f"cash must be >= 0, got {self.cash}"
+        assert self.debt >= 0, f"debt must be >= 0, got {self.debt}"
+
+
+@dataclass
+class MarketState:
+    """
+    市场/宏观经济状态
+    
+    Attributes:
+        tv_revenue: 电视转播收入 TV_t ($M)
+        fan_satisfaction: 球迷满意度 [0, 1]
+        market_saturation: 市场饱和度 s_sat [0, 1]
+        brand_value: 品牌价值 ($M)
+    """
+    tv_revenue: float = 100.0
+    fan_satisfaction: float = 0.7
+    market_saturation: float = 0.6
+    brand_value: float = 3000.0
+    
+    def __post_init__(self):
+        """验证参数范围"""
+        assert 0.0 <= self.fan_satisfaction <= 1.0, f"fan_satisfaction must be in [0, 1], got {self.fan_satisfaction}"
+        assert 0.0 <= self.market_saturation <= 1.0, f"market_saturation must be in [0, 1], got {self.market_saturation}"
+
+
+@dataclass
+class UncertaintyEstimates:
+    """
+    DRO 模糊集参数估计 (Eq. 16)
+    
+    Attributes:
+        mu_hat: 均值估计 hat{mu}_t [dim: n_random_vars]
+        sigma_hat: 标准差估计 hat{sigma}_t
+        rho_mu: 均值置信半径 rho_{mu,t}
+        rho_sigma: 标准差置信半径 rho_{sigma,t}
+    """
+    mu_hat: np.ndarray = field(default_factory=lambda: np.zeros(10))
+    sigma_hat: np.ndarray = field(default_factory=lambda: np.ones(10))
+    rho_mu: np.ndarray = field(default_factory=lambda: np.ones(10) * 0.1)
+    rho_sigma: np.ndarray = field(default_factory=lambda: np.ones(10) * 0.1)
+    
+    def __post_init__(self):
+        """确保数组类型"""
+        self.mu_hat = np.asarray(self.mu_hat, dtype=np.float64)
+        self.sigma_hat = np.asarray(self.sigma_hat, dtype=np.float64)
+        self.rho_mu = np.asarray(self.rho_mu, dtype=np.float64)
+        self.rho_sigma = np.asarray(self.rho_sigma, dtype=np.float64)
+        
+        # 验证维度一致
+        n = len(self.mu_hat)
+        assert len(self.sigma_hat) == n, "sigma_hat must have same length as mu_hat"
+        assert len(self.rho_mu) == n, "rho_mu must have same length as mu_hat"
+        assert len(self.rho_sigma) == n, "rho_sigma must have same length as mu_hat"
+
+
+@dataclass
+class State:
+    """
+    完整状态向量 S_t (Section 3, Eq. 8)
+    
+    Attributes:
+        t: 当前月份 [0, H)
+        roster: 当前阵容 (max 15 players)
+        chemistry: 化学反应状态
+        finance: 财务状态
+        market: 市场状态
+        uncertainty: 不确定性参数估计
+    """
+    t: int = 0
+    roster: Dict[str, PlayerState] = field(default_factory=dict)
+    chemistry: ChemistryState = field(default_factory=ChemistryState)
+    finance: FinancialState = field(default_factory=FinancialState)
+    market: MarketState = field(default_factory=MarketState)
+    uncertainty: UncertaintyEstimates = field(default_factory=UncertaintyEstimates)
+    
+    def __post_init__(self):
+        """验证阵容约束"""
+        # 阵容大小约束在软约束中处理（允许临时违反）
+        pass
+    
+    @property
+    def total_salary(self) -> float:
+        """阵容总薪资 ($M)"""
+        return sum(p.salary for p in self.roster.values())
+    
+    @property
+    def roster_size(self) -> int:
+        """阵容人数"""
+        return len(self.roster)
+    
+    @property
+    def is_over_cap(self) -> bool:
+        """是否超过工资帽"""
+        return self.total_salary > self.finance.salary_cap
+    
+    @property
+    def is_over_luxury_tax(self) -> bool:
+        """是否超过奢侈税阈值"""
+        return self.total_salary > self.finance.luxury_tax_threshold
+    
+    @property
+    def is_over_apron(self) -> bool:
+        """是否超过硬上限"""
+        return self.total_salary > self.finance.apron
+    
+    @property
+    def cap_space(self) -> float:
+        """工资帽剩余空间 ($M)（可为负）"""
+        return self.finance.salary_cap - self.total_salary
+    
+    def get_players_by_position(self, position: Position) -> list:
+        """按位置获取球员列表"""
+        return [p for p in self.roster.values() if p.position == position]
+    
+    def get_average_pps(self) -> float:
+        """获取阵容平均 PPS"""
+        if not self.roster:
+            return 0.0
+        return sum(p.pps for p in self.roster.values()) / len(self.roster)
+    
+    def get_weighted_pps(self) -> float:
+        """获取薪资加权 PPS（越高薪应有越高 PPS）"""
+        if not self.roster:
+            return 0.0
+        total_salary = self.total_salary
+        if total_salary == 0:
+            return self.get_average_pps()
+        return sum(p.pps * p.salary for p in self.roster.values()) / total_salary
+    
+    def copy(self) -> 'State':
+        """
+        创建状态的深拷贝
+        
+        Returns:
+            State: 新的状态对象
+        """
+        import copy
+        return copy.deepcopy(self)

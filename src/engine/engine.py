@@ -1,0 +1,391 @@
+"""
+NYK-ADMS 决策引擎主类
+
+论文章节: Section 7 (Implementation)
+"""
+
+from dataclasses import dataclass, field
+from typing import List, Optional, Dict, Tuple
+import time
+import numpy as np
+
+from src.core.state import State
+from src.core.types import Decision, SolverStatus
+from src.core.params import InputParameters, FixedParameters, ConfigurableParameters
+from src.scenarios.generator import ScenarioSet, generate_scenarios
+from src.solver.bundle import ProximalBundleMethod, BundleConfig, grid_search_w
+from src.solver.objective import SolverResult, compute_scenario_objectives
+from src.solver.constraints import build_all_constraints, check_feasibility
+from src.models.dynamics import step_state
+from src.models.performance import (
+    compute_ts_raw,
+    compute_chemistry,
+    compute_injury_dro,
+    compute_staff_effect,
+    compute_ts_adj,
+    wins_from_strength,
+)
+from src.models.finance import compute_total_revenue, compute_total_cost
+
+
+@dataclass
+class EngineConfig:
+    """
+    引擎配置
+    
+    Attributes:
+        use_dro: 是否使用 DRO
+        use_cvar: 是否使用 CVaR
+        use_grid_search: 是否使用网格搜索 w*
+        verbose: 是否输出详细日志
+        save_history: 是否保存历史
+    """
+    use_dro: bool = True
+    use_cvar: bool = True
+    use_grid_search: bool = True
+    verbose: bool = True
+    save_history: bool = True
+
+
+class NYKADMSEngine:
+    """
+    NYK-ADMS 决策引擎主类
+    
+    实现滚动时域随机混合整数规划 (RH-SMIP) 与 DRO 和 CVaR。
+    """
+    
+    def __init__(self, config: Optional[EngineConfig] = None):
+        """
+        初始化引擎
+        
+        Args:
+            config: 引擎配置
+        """
+        self.config = config or EngineConfig()
+        self.params: Optional[InputParameters] = None
+        self.scenario_set: Optional[ScenarioSet] = None
+        self.solver = ProximalBundleMethod()
+        self.history: List[SolverResult] = []
+        self.w_star: float = 0.5  # 当前最优权重
+    
+    def load_inputs(self, inputs: InputParameters) -> None:
+        """
+        加载输入参数
+        
+        Args:
+            inputs: Table 1 必需输入参数
+        """
+        errors = inputs.validate()
+        if errors:
+            raise ValueError(f"输入参数验证失败: {errors}")
+        
+        self.params = inputs
+        
+        if self.config.verbose:
+            print(f"[NYK-ADMS] 已加载输入参数:")
+            print(f"  - 规划期限: {inputs.fixed.H} 月")
+            print(f"  - 场景数量: {inputs.configurable.n_scenarios}")
+            print(f"  - CVaR 置信水平: {inputs.fixed.alpha}")
+            print(f"  - 风险预算: {inputs.fixed.eta}")
+    
+    def generate_scenarios(
+        self,
+        player_ids: List[str],
+        seed: Optional[int] = None,
+    ) -> ScenarioSet:
+        """
+        生成场景集
+        
+        Args:
+            player_ids: 球员 ID 列表
+            seed: 随机种子
+            
+        Returns:
+            ScenarioSet: 生成的场景集
+        """
+        if self.params is None:
+            raise RuntimeError("请先调用 load_inputs() 加载输入参数")
+        
+        seed = seed or self.params.configurable.random_seed
+        n_scenarios = self.params.configurable.n_scenarios
+        
+        self.scenario_set = generate_scenarios(
+            n_scenarios=n_scenarios,
+            player_ids=player_ids,
+            seed=seed,
+        )
+        
+        if self.config.verbose:
+            print(f"[NYK-ADMS] 已生成 {self.scenario_set.size} 个场景")
+        
+        return self.scenario_set
+    
+    def solve(
+        self,
+        state: State,
+        w: Optional[float] = None,
+    ) -> SolverResult:
+        """
+        求解当前状态的最优决策
+        
+        Args:
+            state: 当前状态 S_t
+            w: 风险偏好权重（可选，若不提供则使用网格搜索）
+            
+        Returns:
+            SolverResult: 求解结果
+        """
+        if self.params is None:
+            raise RuntimeError("请先调用 load_inputs() 加载输入参数")
+        if self.scenario_set is None:
+            raise RuntimeError("请先调用 generate_scenarios() 生成场景集")
+        
+        start_time = time.time()
+        
+        # 确定权重
+        if w is None:
+            if self.config.use_grid_search:
+                # 网格搜索最优 w*
+                w, result = grid_search_w(
+                    state=state,
+                    scenario_set=self.scenario_set,
+                    params=self.params.fixed,
+                    config=self.params.configurable,
+                    w_min=self.params.configurable.w_grid_min,
+                    w_max=self.params.configurable.w_grid_max,
+                    w_step=self.params.configurable.w_grid_step,
+                )
+                self.w_star = w
+                
+                if self.config.verbose:
+                    print(f"[NYK-ADMS] 网格搜索完成: w* = {w:.2f}")
+                
+                return result
+            else:
+                w = self.w_star
+        
+        # 使用 Bundle Method 求解
+        result = self.solver.solve(
+            state=state,
+            scenario_set=self.scenario_set,
+            w=w,
+            params=self.params.fixed,
+            config=self.params.configurable,
+        )
+        
+        solve_time = time.time() - start_time
+        result.solve_time = solve_time
+        
+        if self.config.save_history:
+            self.history.append(result)
+        
+        if self.config.verbose:
+            status_str = "✓" if result.is_optimal else "○"
+            print(f"[NYK-ADMS] 月 {state.t}: {status_str} 目标值={result.objective_value:.2f}, "
+                  f"E[Profit]={result.expected_profit:.2f}, CVaR={result.cvar_profit:.2f}")
+        
+        return result
+    
+    def step(
+        self,
+        state: State,
+        decision: Decision,
+        scenario_idx: int = 0,
+    ) -> State:
+        """
+        执行决策并更新状态
+        
+        Args:
+            state: 当前状态
+            decision: 执行的决策
+            scenario_idx: 实现的场景索引
+            
+        Returns:
+            State: 下一期状态
+        """
+        if self.params is None or self.scenario_set is None:
+            raise RuntimeError("引擎未初始化")
+        
+        # 获取实现的场景
+        scenario = self.scenario_set[scenario_idx]
+        
+        # 计算绩效指标
+        ts_raw = compute_ts_raw(state.roster)
+        chem = compute_chemistry(state.chemistry)
+        injury_dro = compute_injury_dro(state.roster, scenario.injury_rates)
+        staff = compute_staff_effect()
+        ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+        wins = wins_from_strength(ts_adj)
+        
+        # 计算收入和成本
+        revenue = compute_total_revenue(state, decision, wins)
+        revenue *= (1 + scenario.macro_shock)
+        cost = compute_total_cost(state, decision)
+        
+        # 估算月度胜负
+        games_per_month = 82 / 12
+        monthly_wins = int(wins / 12)
+        monthly_losses = int(games_per_month - monthly_wins)
+        
+        # 状态更新
+        roster_changed = (decision.trade.n_st > 0 or 
+                         decision.acquisition.y_star or
+                         decision.contract.y_ext > 0)
+        
+        # 场景伤病事件
+        scenario_injuries = {
+            pid: np.random.random() < rate
+            for pid, rate in scenario.injury_rates.items()
+        }
+        
+        new_state = step_state(
+            state=state,
+            decision=decision,
+            revenue=revenue,
+            cost=cost,
+            games_won=monthly_wins,
+            games_lost=monthly_losses,
+            roster_changed=roster_changed,
+            scenario_injuries=scenario_injuries,
+            delta_t_months=1,
+            interest_rate=self.params.fixed.r_debt,
+        )
+        
+        return new_state
+    
+    def run_horizon(
+        self,
+        initial_state: State,
+        n_months: int = 12,
+        reoptimize_w: bool = True,
+    ) -> List[SolverResult]:
+        """
+        运行滚动窗口优化
+        
+        Args:
+            initial_state: 初始状态 S_0
+            n_months: 运行月数
+            reoptimize_w: 是否每月重新优化 w
+            
+        Returns:
+            List[SolverResult]: 各月求解结果
+        """
+        if self.config.verbose:
+            print(f"\n[NYK-ADMS] 开始滚动优化: {n_months} 个月")
+            print("=" * 50)
+        
+        results = []
+        state = initial_state.copy()
+        
+        for t in range(n_months):
+            state.t = t
+            
+            # 求解当前月
+            if reoptimize_w:
+                result = self.solve(state, w=None)  # 网格搜索
+            else:
+                result = self.solve(state, w=self.w_star)
+            
+            results.append(result)
+            
+            if not result.is_feasible:
+                if self.config.verbose:
+                    print(f"[NYK-ADMS] 警告: 月 {t} 无可行解")
+                continue
+            
+            # 模拟实际场景（随机选择）
+            realized_scenario = np.random.randint(0, self.scenario_set.size)
+            
+            # 状态更新
+            state = self.step(state, result.decision, realized_scenario)
+        
+        if self.config.verbose:
+            print("=" * 50)
+            total_profit = sum(r.expected_profit for r in results if r.is_feasible)
+            print(f"[NYK-ADMS] 完成: 总期望利润 = ${total_profit:.2f}M")
+        
+        return results
+    
+    def get_year1_plan(
+        self,
+        initial_state: State,
+    ) -> 'Year1ActionPlan':
+        """
+        生成第一年行动计划
+        
+        Args:
+            initial_state: 初始状态
+            
+        Returns:
+            Year1ActionPlan: 第一年行动计划
+        """
+        from src.engine.output import Year1ActionPlan
+        
+        # 运行 12 个月优化
+        results = self.run_horizon(initial_state, n_months=12)
+        
+        # 汇总
+        decisions = [r.decision for r in results if r.is_feasible]
+        total_expected_profit = sum(r.expected_profit for r in results if r.is_feasible)
+        total_cvar = sum(r.cvar_profit for r in results if r.is_feasible)
+        
+        # 预计胜场
+        avg_wins = 41  # 简化：使用平均值
+        
+        # 生成关键行动摘要
+        key_actions = self._extract_key_actions(decisions)
+        
+        return Year1ActionPlan(
+            planning_horizon="2026-2027 Season",
+            monthly_decisions=decisions,
+            key_actions=key_actions,
+            projected_profit=total_expected_profit,
+            projected_wins=avg_wins,
+            confidence_interval=(total_cvar, total_expected_profit * 1.2),
+        )
+    
+    def _extract_key_actions(self, decisions: List[Decision]) -> List[str]:
+        """提取关键行动摘要"""
+        actions = []
+        
+        # 分析决策模式
+        avg_price = np.mean([d.ticketing.p_reg for d in decisions])
+        total_sponsors = sum(d.merch.n_spon for d in decisions)
+        star_acquisitions = sum(1 for d in decisions if d.acquisition.y_star)
+        total_trades = sum(d.trade.n_st for d in decisions)
+        
+        if avg_price > 1.2:
+            actions.append(f"票价策略: 高端定价 (平均乘数 {avg_price:.2f})")
+        elif avg_price < 0.8:
+            actions.append(f"票价策略: 亲民定价 (平均乘数 {avg_price:.2f})")
+        
+        if total_sponsors > 60:
+            actions.append(f"赞助策略: 积极扩展赞助商 (年度总数 {total_sponsors})")
+        
+        if star_acquisitions > 0:
+            actions.append(f"引援策略: 计划引进 {star_acquisitions} 名明星球员")
+        
+        if total_trades > 3:
+            actions.append(f"交易策略: 积极交易 (年度 {total_trades} 笔)")
+        
+        return actions
+
+
+# 便捷函数
+def create_engine(
+    inputs: InputParameters,
+    config: Optional[EngineConfig] = None,
+) -> NYKADMSEngine:
+    """
+    创建并初始化引擎
+    
+    Args:
+        inputs: 输入参数
+        config: 引擎配置
+        
+    Returns:
+        NYKADMSEngine: 初始化的引擎
+    """
+    engine = NYKADMSEngine(config)
+    engine.load_inputs(inputs)
+    return engine
