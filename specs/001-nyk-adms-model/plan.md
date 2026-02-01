@@ -13,7 +13,7 @@
 
 ## Technical Context
 
-**Language/Version**: Python 3.11+  
+**Language/Version**: Python 3.10+  
 **Primary Dependencies**: NumPy, SciPy, Pandas, CVXPY, HiGHS  
 **Storage**: JSON/YAML 配置文件 + CSV 数据文件  
 **Testing**: pytest（单元测试 + 集成测试）  
@@ -171,7 +171,7 @@ channels:
   - conda-forge
   - defaults
 dependencies:
-  - python=3.11
+  - python=3.10
   - numpy>=1.24
   - scipy>=1.10
   - pandas>=2.0

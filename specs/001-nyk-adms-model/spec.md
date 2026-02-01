@@ -31,7 +31,7 @@
 
 **Why this priority**: 论文明确强调这是一个"decision engine"而非一次性计算，月度滚动执行是核心特性。
 
-**Independent Test**: 执行连续两个月的优化，验证状态更新方程（公式8-15）正确应用。
+**Independent Test**: 执行连续两个月的优化，验证状态更新方程 (Eq. 8-15) 正确应用。
 
 **Acceptance Scenarios**:
 
@@ -158,26 +158,26 @@
 
 #### 模块 B：状态更新方程
 
-- **FR-B01**: 系统必须实现现金更新 $\text{Cash}_{t+1} = \text{Cash}_t + \text{Profit}_t - \text{DebtService}_t$（公式8）
-- **FR-B02**: 系统必须实现债务更新 $\text{Debt}_{t+1} = \text{Debt}_t + \Delta\text{Debt}_t$（公式9）
-- **FR-B03**: 系统必须实现阵容稳定天数更新：若阵容未变则 $+30$，否则重置为 $0$（公式10）
-- **FR-B04**: 系统必须实现连胜/连败更新 $\text{Streak}_{t+1} = \text{UpdateStreak}(\text{Streak}_t, \text{Wins}_t)$（公式11）
-- **FR-B05**: 系统必须实现球员 PPS 更新 $PPS_{i,t+1} = PPS_{i,t} + \Delta PPS_{i,t}$（公式12）
-- **FR-B06**: 系统必须实现潜力更新 $Pot_{i,t+1} = \text{PotUpdate}(PPS_{i,t+1}, \lambda_i, \Delta_i, I_{\text{dur},i,t+1})$（公式13）
-- **FR-B07**: 系统必须实现耐久性更新 $Dur_{i,t+1} = \text{DurUpdate}(Dur_{i,t}, \text{InjuryEvents}_{i,t})$（公式14）
-- **FR-B08**: 系统必须实现剩余合同年限更新 $Rem_{i,t+1} = \max(Rem_{i,t} - 1, 0)$（公式15）
+- **FR-B01**: 系统必须实现现金更新 $\text{Cash}_{t+1} = \text{Cash}_t + \text{Profit}_t - \text{DebtService}_t$ (Eq. 8)
+- **FR-B02**: 系统必须实现债务更新 $\text{Debt}_{t+1} = \text{Debt}_t + \Delta\text{Debt}_t$ (Eq. 9)
+- **FR-B03**: 系统必须实现阵容稳定天数更新：若阵容未变则 $+30$，否则重置为 $0$ (Eq. 10)
+- **FR-B04**: 系统必须实现连胜/连败更新 $\text{Streak}_{t+1} = \text{UpdateStreak}(\text{Streak}_t, \text{Wins}_t)$ (Eq. 11)
+- **FR-B05**: 系统必须实现球员 PPS 更新 $PPS_{i,t+1} = PPS_{i,t} + \Delta PPS_{i,t}$ (Eq. 12)
+- **FR-B06**: 系统必须实现潜力更新 $Pot_{i,t+1} = \text{PotUpdate}(PPS_{i,t+1}, \lambda_i, \Delta_i, I_{\text{dur},i,t+1})$ (Eq. 13)
+- **FR-B07**: 系统必须实现耐久性更新 $Dur_{i,t+1} = \text{DurUpdate}(Dur_{i,t}, \text{InjuryEvents}_{i,t})$ (Eq. 14)
+- **FR-B08**: 系统必须实现剩余合同年限更新 $Rem_{i,t+1} = \max(Rem_{i,t} - 1, 0)$ (Eq. 15)
 
 #### 模块 C：球员绩效计算
 
-- **FR-C01**: 系统必须实现 PPS 公式 $PPS_{i,t} = w_O O_{i,t} + w_I I_{i,t} + w_P P_{i,t} + w_D D_{i,t} + w_R R_{i,t} + w_A A_{i,t} + w_B B_{i,t}$（公式2）
-- **FR-C02**: 系统必须实现潜力计算 $Pot_{i,t} = 100 \cdot [(1-\lambda_i)PPS_{i,t} + \lambda_i \cdot \text{clip}(PPS_{i,t} + \Delta_i/99)] \cdot I_{\text{dur},i,t}$（公式3）
-- **FR-C03**: 系统必须实现团队原始强度 $TS_{\text{raw},t} = \sum_{i \in \mathcal{I}_t} \frac{\mathbb{E}[\text{Min}_{i,t}]}{48} \cdot PPS_{i,t}$（公式4）
-- **FR-C04**: 系统必须实现化学反应系数 $C_{\text{chem},t} = 1 + \gamma_1 \cdot \text{Streak}_t + \gamma_2 \cdot \ln(\text{DaysStable}_t + e)$（公式5）
-- **FR-C05**: 系统必须实现 DRO 伤病系数 $I_{\text{inj},t}^{\text{DRO}} = \min_{P \in \mathcal{P}_{\text{inj},t}} \mathbb{E}_P[g(L_{\text{inj},t})]$（公式6）
-- **FR-C06**: 系统必须实现教练/员工效应 $E_{\text{effect},t} = (\text{CoachScore} \cdot \text{WinRate}_{\text{recent},t}) + \alpha_s \ln(E_{\text{staff},t})$（公式7）
-- **FR-C07**: 系统必须实现调整后团队强度 $TS_{\text{adj},t} = TS_{\text{raw},t} \cdot C_{\text{chem},t} \cdot I_{\text{inj},t}^{\text{DRO}} \cdot E_{\text{effect},t}$（公式7）
-- **FR-C08**: 系统必须实现绩效映射 $\text{Perf}_t = f_{\text{perf}}(TS_{\text{adj},t})$（公式7）
-- **FR-C09**: 系统必须实现胜场映射 $\text{Wins}_t \approx a_0 + a_1 \cdot TS_{\text{adj},t}$（公式1）
+- **FR-C01**: 系统必须实现 PPS 公式 $PPS_{i,t} = w_O O_{i,t} + w_I I_{i,t} + w_P P_{i,t} + w_D D_{i,t} + w_R R_{i,t} + w_A A_{i,t} + w_B B_{i,t}$ (Eq. 2)
+- **FR-C02**: 系统必须实现潜力计算 $Pot_{i,t} = 100 \cdot [(1-\lambda_i)PPS_{i,t} + \lambda_i \cdot \text{clip}_{[0,1]}(PPS_{i,t} + \Delta_i/99)] \cdot I_{\text{dur},i,t}$ (Eq. 3)。注：PPS 使用归一化值 [0,1]，clip 函数将值限制在 [0, 1] 范围内
+- **FR-C03**: 系统必须实现团队原始强度 $TS_{\text{raw},t} = \sum_{i \in \mathcal{I}_t} \frac{\mathbb{E}[\text{Min}_{i,t}]}{48} \cdot PPS_{i,t}$ (Eq. 4)。注：$\mathbb{E}[\text{Min}_{i,t}]$ 为期望上场时间，是 Table 1 输入的一部分；当前实现保持 $\mathbb{E}[\text{Min}_{i,t}] = \mathbb{E}[\text{Min}_{i,0}]$（初值）
+- **FR-C04**: 系统必须实现化学反应系数 $C_{\text{chem},t} = 1 + \gamma_1 \cdot \text{Streak}_t + \gamma_2 \cdot \ln(\text{DaysStable}_t + e)$ (Eq. 5)
+- **FR-C05**: 系统必须实现 DRO 伤病系数 $I_{\text{inj},t}^{\text{DRO}} = \min_{P \in \mathcal{P}_{\text{inj},t}} \mathbb{E}_P[g(L_{\text{inj},t})]$ (Eq. 6)
+- **FR-C06**: 系统必须实现教练/员工效应 $E_{\text{effect},t} = (\text{CoachScore} \cdot \text{WinRate}_{\text{recent},t}) + \alpha_s \ln(E_{\text{staff},t})$ (Eq. 7)
+- **FR-C07**: 系统必须实现调整后团队强度 $TS_{\text{adj},t} = TS_{\text{raw},t} \cdot C_{\text{chem},t} \cdot I_{\text{inj},t}^{\text{DRO}} \cdot E_{\text{effect},t}$ (Eq. 7)
+- **FR-C08**: 系统必须实现绩效映射 $\text{Perf}_t = f_{\text{perf}}(TS_{\text{adj},t})$ (Eq. 7)
+- **FR-C09**: 系统必须实现胜场映射 $\text{Wins}_t \approx a_0 + a_1 \cdot TS_{\text{adj},t}$ (Eq. 1)
 
 #### 模块 D：财务模型
 
@@ -240,9 +240,9 @@
 
 - **FR-I01**: 系统必须支持加载时间参数：$\Delta t=1$月, $H=120$月, $T_0=24$月, $\gamma$（月折现因子）
 - **FR-I02**: 系统必须支持加载球员属性数组 $O, I, P, D, R, A, B$ 及权重 $w_O, w_I, w_P, w_D, w_R, w_A, w_B$
-- **FR-I03**: 系统必须支持加载潜力参数 $\lambda_i, \Delta_i$ 及 clip 函数定义
+- **FR-I03**: 系统必须支持加载潜力参数 $\lambda_i, \Delta_i$（clip 函数固定为 $\text{clip}_{[0,1]}$，无需额外定义）
 - **FR-I04**: 系统必须支持加载化学反应参数 $\gamma_1, \gamma_2$ 和教练参数 $\text{CoachScore}, \alpha_s$
-- **FR-I05**: 系统必须支持加载伤病模型：$g(\cdot)$ 函数, $\kappa$, 耐久性更新函数
+- **FR-I05**: 系统必须支持加载伤病模型：$g(L) = \exp(-\kappa \cdot L)$（指数衰减函数），参数 $\kappa$ 为输入，耐久性更新函数
 - **FR-I06**: 系统必须支持加载宏观序列：$\text{DispIncome}_{NY,t}, \text{BaselineDI}, \text{Unemployment}_t, \text{Attn}_{\text{AltSports},t}, \delta$
 - **FR-I07**: 系统必须支持加载 DRO 参数：$\hat{\mu}_t, \hat{\sigma}_t, \rho_{\mu,t}, \rho_{\sigma,t}$
 - **FR-I08**: 系统必须支持加载胜场/饱和度参数：$a_0, a_1, K, r, W_0, S^{\min}=0.48$
@@ -284,7 +284,7 @@
 - **SC-005**: 在相同输入条件下，NYK-ADMS 在 M1（期望利润）或 M2（期望绩效）上优于至少一个基线
 - **SC-006**: Proximal Bundle Method 在 $K_{\max}$ 次迭代内收敛（$\|\bm{d}_k\| < \epsilon$）
 - **SC-007**: 所有 60+ 必需输入参数（论文 Table A1）都有对应的数据加载接口
-- **SC-008**: 状态更新方程（公式8-15）能够正确将 $S_t$ 转换为 $S_{t+1}$
+- **SC-008**: 状态更新方程 (Eq. 8-15) 能够正确将 $S_t$ 转换为 $S_{t+1}$
 - **SC-009**: DRO 最坏情况目标值与确定性消融（B3）有可测量的差异
 - **SC-010**: 月度滚动执行能够连续运行至少 24 个月（$T_0$ 窗口）
 

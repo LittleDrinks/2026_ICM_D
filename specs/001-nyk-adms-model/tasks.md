@@ -132,10 +132,10 @@
 
 ### 绩效模型 (Eq. 1-7)
 
-- [ ] T070 [US1] 实现 src/models/performance.py::compute_pps() (Eq. 2)
-- [ ] T071 [P] [US1] 实现 src/models/performance.py::compute_potential() (Eq. 3)
-- [ ] T072 [P] [US1] 实现 src/models/performance.py::compute_injury_dro() (Eq. 6)
-- [ ] T073 [US1] 实现 src/models/performance.py::compute_staff_effect() (Eq. 7 部分)
+- [x] T070 [US1] 实现 src/models/performance.py::compute_pps() (Eq. 2) ✅ 已完成
+- [x] T071 [P] [US1] 实现 src/models/performance.py::compute_potential() (Eq. 3) ✅ 已完成
+- [x] T072 [P] [US1] 实现 src/models/performance.py::compute_injury_dro() (Eq. 6) ✅ 已完成
+- [x] T073 [US1] 实现 src/models/performance.py::compute_staff_effect() (Eq. 7 部分) ✅ 已完成
 
 ### 财务模型 (FR-D01~D11)
 
@@ -343,6 +343,18 @@
 
 ---
 
+## Phase 11: 极端场景测试
+
+**Purpose**: 测试边界条件和极端场景，确保系统鲁棒性
+
+- [ ] T148 创建 tests/integration/test_edge_cases.py 极端场景测试套件
+- [ ] T149 实现测试: 球员全部受伤场景 (Dur_{i,t}^\omega < \tau 对所有 i)
+- [ ] T150 实现测试: CVaR 约束激活率超过 50% 场景
+
+**Checkpoint**: 系统在极端场景下行为符合预期（降级处理或报告不可行）
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -392,7 +404,8 @@ Phase 1 (结构) ──> Phase 2 (Foundational) ──> Phase 3 (状态) ──>
 | 8 | **w* 网格搜索** | 6 | 4h |
 | 9 | 基线对比 | 8 | 4h |
 | 10 | Polish | 7 | 2h |
-| **合计** | | **141** | **~46h** |
+| 11 | 极端场景测试 | 3 | 2h |
+| **合计** | | **151** | **~50h** |
 
 ---
 

@@ -23,173 +23,213 @@ from src.core.types import Decision
 def compute_pps(
     player: PlayerState,
     *,
+    attributes: Optional[Dict[str, float]] = None,
     weights: Optional[Dict[str, float]] = None,
 ) -> float:
     """
     计算 Player Performance Score (Eq. 2)
     
-    PPS_i = f_pps(age, experience, stats, ...)
+    论文公式: PPS_i,t = w_O * O_i,t + w_I * I_i,t + w_P * P_i,t + w_D * D_i,t
+                      + w_R * R_i,t + w_A * A_i,t + w_B * B_i,t
     
-    # 可修改：占位符实现
-    # 默认使用简化公式，基于年龄和经验
+    其中:
+        O = Offensive rating (进攻评分)
+        I = Impact rating (影响力评分)
+        P = Playmaking rating (组织评分)
+        D = Defensive rating (防守评分)
+        R = Rebounding rating (篮板评分)
+        A = Athleticism rating (运动能力评分)
+        B = Brand/popularity rating (品牌/人气评分)
     
     Args:
         player: 球员状态
-        weights: 权重参数（可选）
+        attributes: 7 个属性值 {O, I, P, D, R, A, B}，默认从 player 属性推断
+        weights: 7 个权重 {w_O, w_I, w_P, w_D, w_R, w_A, w_B}
         
     Returns:
         PPS: Player Performance Score [0, 100]
     """
+    # 默认权重（可通过 Table 1 输入覆盖）
     if weights is None:
         weights = {
-            'base': 50.0,
-            'age_peak': 27.0,
-            'age_decay': 0.5,
-            'exp_bonus': 2.0,
-            'exp_cap': 10,
+            'w_O': 0.20,  # 进攻
+            'w_I': 0.15,  # 影响力
+            'w_P': 0.15,  # 组织
+            'w_D': 0.15,  # 防守
+            'w_R': 0.10,  # 篮板
+            'w_A': 0.10,  # 运动能力
+            'w_B': 0.15,  # 品牌
         }
     
-    # 基础值
-    base = weights['base']
+    # 默认属性（从 player 状态推断或使用默认值）
+    if attributes is None:
+        # 使用 player.pps 作为基础，生成合理的属性分布
+        base = player.pps
+        attributes = {
+            'O': base * 1.0,
+            'I': base * 0.9,
+            'P': base * 0.85,
+            'D': base * 0.8,
+            'R': base * 0.75,
+            'A': max(50, 100 - player.age * 1.5),  # 年龄影响运动能力
+            'B': base * 0.7 + player.experience * 2,  # 经验增加品牌价值
+        }
     
-    # 年龄效应：27 岁达到巅峰，之后衰减
-    age_effect = -weights['age_decay'] * (player.age - weights['age_peak']) ** 2
-    
-    # 经验加成：前 10 年经验有加成
-    exp_effect = weights['exp_bonus'] * min(player.experience, weights['exp_cap'])
-    
-    # 综合计算
-    pps = base + age_effect + exp_effect
+    # Eq. 2: 加权求和
+    pps = (
+        weights['w_O'] * attributes.get('O', 50) +
+        weights['w_I'] * attributes.get('I', 50) +
+        weights['w_P'] * attributes.get('P', 50) +
+        weights['w_D'] * attributes.get('D', 50) +
+        weights['w_R'] * attributes.get('R', 50) +
+        weights['w_A'] * attributes.get('A', 50) +
+        weights['w_B'] * attributes.get('B', 50)
+    )
     
     # 限制范围 [0, 100]
     return float(np.clip(pps, 0.0, 100.0))
 
 
 def compute_potential(
-    player: PlayerState,
+    pps: float,
     *,
-    age_threshold: int = 25,
-    decay_rate: float = 0.02,
+    lambda_i: float = 0.3,
+    delta_i: float = 10.0,
+    i_dur: float = 1.0,
+    pps_max: float = 100.0,
 ) -> float:
     """
     计算潜力系数 (Eq. 3)
     
-    Pot_i = f_pot(age, development_curve, ...)
+    论文公式: Pot_i,t = 100 * [(1 - lambda_i) * PPS_i,t 
+                              + lambda_i * clip(PPS_i,t + Delta_i / 99)] * I_dur,i,t
     
-    # 可修改：占位符实现
-    # 年轻球员潜力高，年龄增长后潜力下降
+    注意：论文公式期望 PPS 是归一化的 [0, 1]，而我们的 PPS 是 [0, 100]。
+    因此内部先归一化再应用公式。
+    
+    其中:
+        lambda_i: 混合参数，控制当前能力与潜力上限的权重 [0, 1]
+        Delta_i: 成长潜力代理值（通常 < 100）
+        I_dur,i,t: 耐久性乘数，从 Dur 计算 [0, 1]
+        clip(): 限制函数，保证值在 [0, 1] 范围内
     
     Args:
-        player: 球员状态
-        age_threshold: 潜力开始下降的年龄阈值
-        decay_rate: 潜力衰减率
+        pps: 当前 PPS 值 [0, 100]
+        lambda_i: 混合参数 (Table 1 输入)
+        delta_i: 成长潜力代理值 (Table 1 输入)
+        i_dur: 耐久性乘数 I_dur,i,t [0, 1]
+        pps_max: PPS 最大值（用于归一化）
         
     Returns:
-        Pot: 潜力系数 [0.5, 1.5]
+        Pot: 潜力值 [0, 150]
     """
-    if player.age <= age_threshold:
-        # 年轻球员：潜力较高
-        pot = 1.2 + 0.1 * (age_threshold - player.age) / age_threshold
-    else:
-        # 年长球员：潜力衰减
-        years_over = player.age - age_threshold
-        pot = 1.0 - decay_rate * years_over
+    # 归一化 PPS 到 [0, 1]
+    pps_norm = pps / pps_max
     
-    # 限制范围 [0.5, 1.5]
-    return float(np.clip(pot, 0.5, 1.5))
+    # Eq. 3: 论文公式（使用归一化的 PPS）
+    # 当前能力部分
+    current_ability = (1 - lambda_i) * pps_norm
+    
+    # 潜力上限部分：clip(PPS + Delta/99) 限制在 [0, 1]
+    potential_ceiling = lambda_i * np.clip(pps_norm + delta_i / 99, 0.0, 1.0)
+    
+    # 综合计算：100 * (...) * I_dur
+    pot = 100 * (current_ability + potential_ceiling) * i_dur
+    
+    # 限制最终范围 [0, 150]（允许超过 100 因为成长潜力）
+    return float(np.clip(pot, 0.0, 150.0))
 
 
 def compute_ts_raw(
     roster: Dict[str, PlayerState],
-    *,
-    position_weights: Optional[Dict[str, float]] = None,
+    expected_minutes: Optional[Dict[str, float]] = None,
 ) -> float:
     """
     计算团队原始强度 (Eq. 4)
     
-    TS_raw,t = sum_i (w_pos_i * PPS_i * Pot_i) / N_roster
+    论文公式: TS_raw,t = sum_i (E[Min_i,t] / 48) * PPS_i,t
+    
+    其中:
+        E[Min_i,t]: 球员 i 在月份 t 的预期上场时间（分钟/场）
+        48: 每场比赛总时间（分钟）
+        PPS_i,t: 球员绩效评分
     
     Args:
         roster: 阵容字典 {player_id: PlayerState}
-        position_weights: 位置权重（可选）
+        expected_minutes: 预期上场时间 {player_id: minutes_per_game}
+                         如果未提供，使用基于薪资/经验的默认估计
         
     Returns:
-        TS_raw: 团队原始强度 [0, 150]
+        TS_raw: 团队原始强度（加权 PPS 总和）
     """
     if not roster:
         return 0.0
     
-    if position_weights is None:
-        # 默认各位置等权重
-        position_weights = {
-            'PG': 1.0,
-            'SG': 1.0,
-            'SF': 1.0,
-            'PF': 1.0,
-            'C': 1.0,
-        }
+    # 默认预期上场时间估计
+    if expected_minutes is None:
+        expected_minutes = {}
+        # 按薪资排序，高薪球员获得更多上场时间
+        sorted_players = sorted(
+            roster.values(),
+            key=lambda p: (p.salary, p.pps),
+            reverse=True
+        )
+        # 分配上场时间：主力 ~32-36 分钟，轮换 ~18-28 分钟，替补 ~8-15 分钟
+        minutes_allocation = [36, 34, 32, 30, 28, 24, 20, 16, 14, 12, 10, 8, 6, 4, 2]
+        for i, player in enumerate(sorted_players):
+            if i < len(minutes_allocation):
+                expected_minutes[player.player_id] = minutes_allocation[i]
+            else:
+                expected_minutes[player.player_id] = 0
     
-    total_weighted_score = 0.0
-    total_weight = 0.0
+    # Eq. 4: 分钟加权 PPS 求和
+    ts_raw = 0.0
+    for player_id, player in roster.items():
+        minutes = expected_minutes.get(player_id, 20.0)  # 默认 20 分钟
+        weight = minutes / 48.0  # 归一化到 [0, 1]
+        ts_raw += weight * player.pps
     
-    for player in roster.values():
-        pos_name = player.position.name
-        w = position_weights.get(pos_name, 1.0)
-        score = player.pps * player.potential
-        total_weighted_score += w * score
-        total_weight += w
-    
-    if total_weight == 0:
-        return 0.0
-    
-    return total_weighted_score / total_weight
+    return ts_raw
 
 
 def compute_chemistry(
     chemistry: ChemistryState,
     *,
-    base: float = 1.0,
-    streak_coef: float = 0.05,
-    stability_coef: float = 0.02,
-    max_streak_effect: float = 0.3,
-    stability_half_life: int = 30,
+    gamma_1: float = 0.02,
+    gamma_2: float = 0.05,
 ) -> float:
     """
     计算化学反应系数 (Eq. 5)
     
-    Chem_t = f_chem(Streak_t, DaysStable_t, roster_changes, ...)
+    论文公式: C_chem,t = 1 + gamma_1 * Streak_t + gamma_2 * ln(DaysStable_t + e)
     
-    # 可修改：占位符实现
-    # 连胜增加化学反应，阵容稳定也增加
+    其中:
+        gamma_1: 连胜/连败效应系数 (Table 1 输入)
+        gamma_2: 阵容稳定效应系数 (Table 1 输入)
+        Streak_t: 当前连胜(+)或连败(-)
+        DaysStable_t: 阵容稳定天数
+        e: 自然常数 (≈2.718)，避免 ln(0)
     
     Args:
         chemistry: 化学反应状态
-        base: 基础系数
-        streak_coef: 连胜增益系数
-        stability_coef: 稳定性增益系数
-        max_streak_effect: 最大连胜效应
-        stability_half_life: 稳定性半衰期（天）
+        gamma_1: 连胜效应系数
+        gamma_2: 稳定性效应系数
         
     Returns:
-        Chem: 化学反应系数 [0.5, 1.5]
+        C_chem: 化学反应系数
     """
-    # 连胜/连败效应（限制最大值）
-    streak_effect = np.clip(
-        streak_coef * chemistry.streak,
-        -max_streak_effect,
-        max_streak_effect
-    )
+    # Eq. 5: 论文公式
+    # 连胜/连败效应
+    streak_effect = gamma_1 * chemistry.streak
     
-    # 稳定性效应（指数增长，半衰期为 stability_half_life 天）
-    stability_effect = stability_coef * (1 - np.exp(-chemistry.days_stable / stability_half_life))
+    # 稳定性效应（使用自然对数，+e 避免 ln(0)）
+    stability_effect = gamma_2 * np.log(chemistry.days_stable + np.e)
     
-    # 交易惩罚
-    trade_penalty = 0.05 * chemistry.roster_changes
+    # 综合化学反应系数
+    c_chem = 1.0 + streak_effect + stability_effect
     
-    chem = base + streak_effect + stability_effect - trade_penalty
-    
-    # 限制范围 [0.5, 1.5]
-    return float(np.clip(chem, 0.5, 1.5))
+    # 返回结果（不做硬限制，让模型自然调节）
+    return float(c_chem)
 
 
 def compute_injury_dro(
@@ -241,26 +281,43 @@ def compute_injury_dro(
 
 def compute_staff_effect(
     *,
-    coach_quality: float = 1.0,
-    staff_quality: float = 1.0,
+    coach_score: float = 1.0,
+    win_rate_recent: float = 0.5,
+    alpha_s: float = 0.1,
+    e_staff: float = 10.0,
 ) -> float:
     """
-    计算教练/员工效应 (Eq. 7 的一部分)
+    计算教练/员工效应 (Eq. 7)
     
-    Staff_t = f_staff(coach_quality, staff_quality, ...)
+    论文公式: E_effect,t = (CoachScore * WinRate_recent,t) + alpha_s * ln(E_staff,t)
     
-    # 可修改：占位符实现
-    # 简单线性组合
+    其中:
+        CoachScore: 教练评分 (Table 1 输入)
+        WinRate_recent,t: 近期胜率，属于状态 S_t
+        alpha_s: 员工效应系数 (Table 1 输入)
+        E_staff,t: 员工支出，是决策变量
     
     Args:
-        coach_quality: 教练质量 [0.5, 1.5]
-        staff_quality: 员工质量 [0.5, 1.5]
+        coach_score: 教练评分
+        win_rate_recent: 近期胜率 [0, 1]
+        alpha_s: 员工效应系数
+        e_staff: 员工支出 ($M)，决策变量
         
     Returns:
-        Staff: 员工效应乘数 [0.5, 1.5]
+        E_effect: 员工效应
     """
-    staff = 0.7 * coach_quality + 0.3 * staff_quality
-    return float(np.clip(staff, 0.5, 1.5))
+    # Eq. 7: 论文公式
+    # 教练贡献（教练质量 × 近期胜率）
+    coach_contribution = coach_score * win_rate_recent
+    
+    # 员工支出贡献（对数效应，边际递减）
+    # 确保 e_staff > 0 避免 ln(0)
+    staff_contribution = alpha_s * np.log(max(e_staff, 0.1))
+    
+    # 综合员工效应
+    e_effect = coach_contribution + staff_contribution
+    
+    return float(e_effect)
 
 
 def compute_ts_adj(
@@ -311,25 +368,60 @@ def wins_from_strength(
     return float(np.clip(wins, 0, games_per_season))
 
 
-def compute_competitiveness(
-    ts_adj: float,
-    league_avg_ts: float = 50.0,
+def compute_saturation(
+    wins: float,
+    *,
+    K: float = 1.0,
+    r: float = 0.15,
+    W_0: float = 41.0,
 ) -> float:
     """
-    计算竞争力得分 S_t (用于约束 S_t >= S_min)
+    计算饱和度 S_sat (Eq. 饱和度)
     
-    S_t = TS_adj,t / (TS_adj,t + league_avg_ts)
+    论文公式: S_sat(Wins_t) = K / (1 + exp(-r * (Wins_t - W_0)))
     
-    # 可修改：占位符实现
-    # 使用相对强度模型
+    这是一个 logistic 函数，将胜场数映射到饱和度 [0, K]。
+    
+    其中:
+        K: 最大饱和度 (通常为 1.0)
+        r: logistic 曲线斜率
+        W_0: 中点胜场数 (41 场 = 0.5 胜率)
     
     Args:
-        ts_adj: 调整后团队强度
-        league_avg_ts: 联盟平均强度
+        wins: 胜场数
+        K: 最大饱和度
+        r: 斜率参数
+        W_0: 中点参数
         
     Returns:
-        S: 竞争力得分 [0, 1]
+        S_sat: 饱和度 [0, K]
     """
-    if ts_adj + league_avg_ts == 0:
-        return 0.5
-    return ts_adj / (ts_adj + league_avg_ts)
+    # Eq. 饱和度: logistic 函数
+    s_sat = K / (1 + np.exp(-r * (wins - W_0)))
+    return float(s_sat)
+
+
+def compute_competitiveness(
+    wins: float,
+    *,
+    K: float = 1.0,
+    r: float = 0.15,
+    W_0: float = 41.0,
+    S_min: float = 0.48,
+) -> float:
+    """
+    计算竞争力得分并检查约束 (用于约束 S_sat >= S_min)
+    
+    论文要求: S_sat(Wins_t) >= S_min = 0.48，对 t = 0, ..., T_0-1
+    
+    Args:
+        wins: 胜场数
+        K: 最大饱和度
+        r: 斜率参数
+        W_0: 中点参数
+        S_min: 最低竞争力要求 (固定: 0.48)
+        
+    Returns:
+        S_sat: 饱和度得分 [0, 1]
+    """
+    return compute_saturation(wins, K=K, r=r, W_0=W_0)

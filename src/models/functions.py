@@ -133,14 +133,13 @@ def g_injury(
     """
     伤病损失映射函数 (Eq. 6)
     
-    # 可修改：占位符实现
-    # 默认使用指数衰减 g(l) = exp(-kappa * l)
+    论文公式: g(L_inj) = exp(-κ * L_inj)
     
-    g(L_inj) = exp(-kappa * L_inj)
+    这是论文指定的指数衰减形式，κ (kappa) 是 Table 1 输入参数之一。
     
     Args:
         loss: 伤病损失 L_inj,t [0, +inf)
-        kappa: 衰减参数 (越大，伤病影响越严重)
+        kappa: 衰减参数 (越大，伤病影响越严重)，是 Table 1 输入
     
     Returns:
         g(L): 伤病乘数 (0, 1]，1 表示无伤病影响

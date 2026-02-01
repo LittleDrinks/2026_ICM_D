@@ -1,9 +1,10 @@
 """
 B1 基线: Greedy Win (w=0)
 
-只关注 CVaR（风险厌恶极端）。
+仅最大化绩效 Perf_t，不考虑利润。设 w=0 使目标函数只包含绩效项。
 
-论文章节: Section 8.1 (Baseline Comparisons)
+论文章节: Section 7 (Minimal Reproducible Experiment - Baselines)
+论文原文: "B1: Greedy-Win --- maximize Perf_t only (set w=0)."
 功能需求: FR-H01
 """
 
@@ -20,8 +21,12 @@ class GreedyWinBaseline:
     """
     B1 基线: Greedy Win
     
-    使用 w=0，只优化 CVaR（最大化最差场景表现）。
-    这是一种极端风险厌恶策略。
+    使用 w=0，仅最大化绩效 Perf_t，不考虑利润 Profit_t。
+    
+    论文目标函数: max E[sum gamma^t (w*Profit + (1-w)*Perf)]
+    当 w=0 时: max E[sum gamma^t * Perf_t]
+    
+    这是一种"只追求胜利"的策略，忽略财务可持续性。
     """
     
     def __init__(self, params: InputParameters):
@@ -32,7 +37,7 @@ class GreedyWinBaseline:
             params: 输入参数
         """
         self.params = params
-        self.w = 0.0  # 只看 CVaR
+        self.w = 0.0  # w=0: 仅最大化绩效 Perf_t，忽略利润
         self.solver = ProximalBundleMethod(BundleConfig(max_iter=50))
     
     @property
@@ -41,7 +46,7 @@ class GreedyWinBaseline:
     
     @property
     def description(self) -> str:
-        return "极端风险厌恶策略，只优化 CVaR（最差场景）"
+        return "仅最大化绩效策略 (w=0)，忽略利润，只追求胜利"
     
     def solve(
         self,
