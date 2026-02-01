@@ -967,7 +967,8 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
         print("  第一年行动计划")
         print("-" * 70)
         
-        plan = engine.get_year1_plan(initial_state)
+        # 传递已计算的结果，避免重复计算
+        plan = engine.get_year1_plan(initial_state, results=results)
         print(plan.to_markdown())
     
     return results

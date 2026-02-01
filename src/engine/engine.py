@@ -582,20 +582,23 @@ class NYKADMSEngine:
     def get_year1_plan(
         self,
         initial_state: State,
+        results: Optional[List[SolverResult]] = None,
     ) -> 'Year1ActionPlan':
         """
         生成第一年行动计划 (T012)
         
         Args:
             initial_state: 初始状态
+            results: 可选的求解结果列表。如果提供，将直接使用而不重新计算。
             
         Returns:
             Year1ActionPlan: 第一年行动计划（含 CVaR 诊断）
         """
         from src.engine.output import Year1ActionPlan, CVaRDiagnostics
         
-        # 运行 12 个月优化
-        results = self.run_horizon(initial_state, n_months=12)
+        # 运行 12 个月优化 (如果未提供结果)
+        if results is None:
+            results = self.run_horizon(initial_state, n_months=12)
         
         # 汇总
         decisions = [r.decision for r in results if r.is_feasible]
