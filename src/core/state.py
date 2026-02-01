@@ -30,6 +30,16 @@ class PlayerState:
         contract_type: 合同类型枚举
         is_injured: 是否受伤
         injury_severity: 伤病严重程度 [0, 1]
+        
+        # Table 1 属性 (Eq. 13 - PPS 权重分解)
+        offense: 进攻评分 O_{i,t} [0, 100]
+        impact: 影响力评分 I_{i,t} [0, 100]
+        playmaking: 组织评分 P_{i,t} [0, 100]
+        defense: 防守评分 D_{i,t} [0, 100]
+        rebounding: 篮板评分 R_{i,t} [0, 100]
+        athleticism: 运动能力 A_{i,t} [0, 100]
+        brand: 品牌价值 B_{i,t} [0, 100]
+        expected_minutes: 预期上场时间 E[Min_{i,t}] [0, 48]
     """
     player_id: str
     name: str
@@ -51,6 +61,17 @@ class PlayerState:
     is_injured: bool = False
     injury_severity: float = 0.0
     
+    # Table 1 属性 (FR-B01, FR-B03) - 7 个属性 + expected_minutes
+    # 若为 None，compute_pps() 将使用回退逻辑从 pps 字段推导
+    offense: Optional[float] = None
+    impact: Optional[float] = None
+    playmaking: Optional[float] = None
+    defense: Optional[float] = None
+    rebounding: Optional[float] = None
+    athleticism: Optional[float] = None
+    brand: Optional[float] = None
+    expected_minutes: Optional[float] = None  # 若为 None，使用薪资启发式
+    
     def __post_init__(self):
         """验证参数范围"""
         assert 0.0 <= self.pps <= 100.0, f"pps must be in [0, 100], got {self.pps}"
@@ -58,6 +79,13 @@ class PlayerState:
         assert 0.0 <= self.durability <= 100.0, f"durability must be in [0, 100], got {self.durability}"
         assert 0 <= self.remaining_years <= 5, f"remaining_years must be in [0, 5], got {self.remaining_years}"
         assert 0.0 <= self.injury_severity <= 1.0, f"injury_severity must be in [0, 1], got {self.injury_severity}"
+        # 验证 Table 1 属性范围 (若存在)
+        for attr_name in ['offense', 'impact', 'playmaking', 'defense', 'rebounding', 'athleticism', 'brand']:
+            val = getattr(self, attr_name, None)
+            if val is not None:
+                assert 0.0 <= val <= 100.0, f"{attr_name} must be in [0, 100], got {val}"
+        if self.expected_minutes is not None:
+            assert 0.0 <= self.expected_minutes <= 48.0, f"expected_minutes must be in [0, 48], got {self.expected_minutes}"
 
 
 @dataclass

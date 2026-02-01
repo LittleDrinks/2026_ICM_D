@@ -1,16 +1,108 @@
 """
-占位符函数: 论文未明确参数化的函数
+占位符函数: 论文未明确参数化的函数 (FR-E01, FR-E02)
 
 论文章节: Various
 
 这些函数在论文中未给出具体形式，采用标准化实现。
 所有函数都标记为"可修改"，参数可配置。
+
+使用方式:
+```python
+from src.models.functions import register_function, get_function
+
+# 注册自定义函数
+def custom_gate(x_tick, s_sat, **kwargs):
+    return x_tick.p_reg * s_sat * 100
+
+register_function("f_gate", custom_gate)
+
+# 获取并使用函数
+f = get_function("f_gate")
+revenue = f(ticketing_decision, saturation)
+```
 """
 
-from typing import Optional
+from typing import Optional, Callable, Dict, Any
 import numpy as np
 
 from src.core.types import TicketingDecision, MerchDecision, VenueDecision
+
+
+# =============================================================================
+# 函数注册表 (FR-E01, FR-E02)
+# =============================================================================
+
+_FUNCTION_REGISTRY: Dict[str, Callable] = {}
+
+
+def register_function(name: str, func: Callable) -> None:
+    """
+    注册自定义函数 (FR-E02)
+    
+    Args:
+        name: 函数名称 (如 "f_gate", "f_merc", "f_perf")
+        func: 函数实现
+    """
+    if not callable(func):
+        raise TypeError(f"Expected callable, got {type(func)}")
+    _FUNCTION_REGISTRY[name] = func
+
+
+def get_function(name: str) -> Callable:
+    """
+    获取已注册函数 (FR-E02)
+    
+    若函数未注册，返回默认实现。
+    
+    Args:
+        name: 函数名称
+        
+    Returns:
+        Callable: 函数实现
+    """
+    if name in _FUNCTION_REGISTRY:
+        return _FUNCTION_REGISTRY[name]
+    
+    # 返回默认实现
+    defaults = {
+        "f_gate": f_gate,
+        "f_merc": f_merc,
+        "f_perf": f_perf,
+        "f_venue": f_venue,
+        "g_injury": g_injury,
+        "f_demand": f_demand,
+        "f_saturation": f_saturation,
+        "f_fan_satisfaction": f_fan_satisfaction,
+    }
+    
+    if name in defaults:
+        return defaults[name]
+    
+    raise KeyError(f"Unknown function: {name}. Available: {list(defaults.keys())}")
+
+
+def reset_functions() -> None:
+    """重置所有注册函数到默认值"""
+    _FUNCTION_REGISTRY.clear()
+
+
+def list_functions() -> Dict[str, str]:
+    """列出所有可用函数及其状态"""
+    defaults = ["f_gate", "f_merc", "f_perf", "f_venue", "g_injury"]
+    result = {}
+    
+    for name in defaults:
+        if name in _FUNCTION_REGISTRY:
+            result[name] = "custom"
+        else:
+            result[name] = "default"
+    
+    return result
+
+
+# =============================================================================
+# 默认函数实现
+# =============================================================================
 
 
 def f_perf(

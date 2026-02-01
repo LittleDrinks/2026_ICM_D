@@ -15,8 +15,11 @@
 """
 
 from dataclasses import dataclass, field
-from typing import List, Dict, Tuple, Optional, Any
+from typing import List, Dict, Tuple, Optional, Any, TYPE_CHECKING
 import numpy as np
+
+if TYPE_CHECKING:
+    from src.scenarios.ambiguity import MomentAmbiguitySet
 
 from src.core.state import State
 from src.core.types import Decision
@@ -439,9 +442,11 @@ def build_all_constraints(
     scenario_set: ScenarioSet,
     profit_scenarios: np.ndarray,
     params: FixedParameters,
+    *,
+    ambiguity_set: Optional['MomentAmbiguitySet'] = None,
 ) -> Dict[str, float]:
     """
-    构建所有约束的违反量字典
+    构建所有约束的违反量字典 (FR-A08 修复)
     
     Args:
         state: 当前状态
@@ -449,6 +454,7 @@ def build_all_constraints(
         scenario_set: 场景集
         profit_scenarios: 各场景利润
         params: 固定参数
+        ambiguity_set: DRO 模糊集 (用于计算 injury_dro)
         
     Returns:
         violations: {constraint_name: violation_amount}
@@ -476,13 +482,32 @@ def build_all_constraints(
         max_debt=params.D_max,
     )
     
-    # 竞争力约束（需要先计算竞争力）
-    from src.models.performance import compute_ts_raw, compute_chemistry, compute_ts_adj, compute_competitiveness
+    # 竞争力约束 - FR-A08 修复: 使用完整链路计算
+    from src.models.performance import (
+        compute_ts_raw, compute_chemistry, compute_ts_adj, 
+        compute_competitiveness, compute_injury_dro, compute_staff_effect,
+        wins_from_strength
+    )
     
     ts_raw = compute_ts_raw(state.roster)
     chem = compute_chemistry(state.chemistry)
-    ts_adj = compute_ts_adj(ts_raw, chem, 1.0, 1.0)  # 简化
-    competitiveness = compute_competitiveness(ts_adj)
+    
+    # FR-A08: 使用实际计算值而非硬编码 1.0
+    injury_dro = compute_injury_dro(
+        roster=state.roster,
+        scenario_injury_rates=None,  # 使用默认伤病概率
+        ambiguity_set=ambiguity_set,  # 传递 DRO 模糊集
+    )
+    staff_effect = compute_staff_effect(
+        win_rate_recent=state.chemistry.win_rate_recent,
+    )
+    
+    # 使用完整链路计算 ts_adj
+    ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff_effect)
+    
+    # 从 ts_adj 计算 wins，再计算 competitiveness (S_sat)
+    wins = wins_from_strength(ts_adj)
+    competitiveness = compute_competitiveness(wins)
     
     violations['competitiveness'] = competitiveness_constraint(
         competitiveness=competitiveness,

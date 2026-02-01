@@ -430,11 +430,13 @@ def step_state(
             i_dur_next=i_dur_next,
         )
         
-        # 剩余年限更新 (Eq. 12)
+        # 剩余年限更新 (Eq. 12) - FR-C05: 使用 extension_targets
+        extension_targets = decision.contract.extension_targets or []
+        extended_years = decision.contract.y_ext if player_id in extension_targets else 0
         new_remaining = update_remaining(
             player=player,
             months_passed=delta_t_months,
-            extended_years=decision.contract.y_ext if player_id in [] else 0,  # TODO: 具体续约逻辑
+            extended_years=extended_years,
         )
         
         # 更新状态

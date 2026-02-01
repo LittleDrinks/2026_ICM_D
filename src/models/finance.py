@@ -26,6 +26,7 @@ import numpy as np
 
 from src.core.state import State, PlayerState
 from src.core.types import Decision, TicketingDecision, MerchDecision, VenueDecision
+from src.models.performance import compute_saturation
 
 
 def compute_macro_multiplier(
@@ -249,7 +250,6 @@ def compute_total_revenue(
     wins: float,
     *,
     m_macro: float = 1.0,
-    s_sat: Optional[float] = None,
     include_extensions: bool = False,  # 修复 I5: 扩展项开关，默认关闭以符合论文
 ) -> float:
     """
@@ -260,11 +260,15 @@ def compute_total_revenue(
     
     符号定义:
       - M_{macro,t}: 宏观经济乘数 (Eq. 20)
-      - S_{sat}(Wins_t): 胜场饱和度函数 (Eq. 22)
+      - S_{sat}(Wins_t): 胜场饱和度函数 (Eq. 22)，内部从 wins 计算
       - TV_t: 电视转播收入（联盟分成）
       - Gate_t: 门票收入 (Eq. 23)
       - Merc_t: 商品收入 (Eq. 24)
       - R_{star,t}: 明星球员收入 (Eq. 21)
+    
+    修复 (FR-A01, FR-A02):
+      - wins 参数必需，用于计算 S_{sat}
+      - 移除 s_sat 外部参数，统一在函数内部从 wins 计算
     
     注意 (修复 I5):
       - 场馆收入 (Venue) 和赞助收入 (Sponsor) 是代码扩展，非论文原公式
@@ -274,18 +278,15 @@ def compute_total_revenue(
     Args:
         state: 当前状态
         decision: 当前决策
-        wins: 预期胜场
+        wins: 预期胜场 (必需，用于计算 S_{sat})
         m_macro: 宏观经济乘数 M_{macro,t}（默认 1.0，应由调用方提供）
-        s_sat: 饱和度 S_{sat,t}（若为 None，则从 state 获取）
         include_extensions: 是否包含非论文扩展收入项 (默认 False)
         
     Returns:
         Revenue_t: 总收入 ($M/月)
     """
-    # 获取饱和度
-    if s_sat is None:
-        # 从市场状态获取，或使用默认值
-        s_sat = state.market.market_saturation
+    # 链路修复 (FR-A01): 从 wins 计算饱和度 S_{sat}(Wins_t)
+    s_sat = compute_saturation(wins)
     
     # 计算基础收入组件
     gate = compute_gate_revenue(
@@ -523,3 +524,111 @@ def compute_terminal_value(
         terminal_value = estimated_fcf * fcf_multiple
     
     return terminal_value
+
+
+def compute_terminal_value_npv(
+    roster: Dict[str, PlayerState],
+    *,
+    discount_rate: float = 0.10,
+) -> float:
+    """
+    终端价值计算 - 球员 NPV 求和 (FR-A04, FR-B05)
+    
+    LaTeX notation:
+      Val_{long,H} = \\sum_{i \\in \\mathcal{I}_H} NPV_i
+    
+    其中 NPV_i 基于球员剩余合同价值和潜力估算:
+      NPV_i = \\sum_{k=1}^{Rem_i} \\frac{Sal_i \\cdot Pot_i / 100}{(1 + r)^k}
+    
+    符号定义:
+      - \\mathcal{I}_H: 终端时刻的阵容集合
+      - NPV_i: 球员 i 的净现值
+      - Sal_i: 球员年薪
+      - Pot_i: 球员潜力值 [0, 150]
+      - Rem_i: 剩余合同年限
+      - r: 折现率
+    
+    Args:
+        roster: 终端阵容字典
+        discount_rate: 年折现率
+        
+    Returns:
+        Val_{long,H}: 终端价值 ($M)
+    """
+    if not roster:
+        return 0.0
+    
+    total_npv = 0.0
+    
+    for player in roster.values():
+        # 球员年度价值 = 薪资 × (潜力/100) 作为生产力代理
+        annual_value = player.salary * (player.potential / 100.0)
+        
+        # NPV = Σ_{k=1}^{Rem} value / (1+r)^k
+        player_npv = 0.0
+        for k in range(1, player.remaining_years + 1):
+            discount_factor = 1.0 / ((1 + discount_rate) ** k)
+            player_npv += annual_value * discount_factor
+        
+        total_npv += player_npv
+    
+    return total_npv
+
+
+def compute_terminal_value_npv(
+    roster: Dict[str, PlayerState],
+    *,
+    discount_rate: float = 0.10,
+    years_ahead: int = 5,
+) -> float:
+    """
+    终端价值计算 - 球员 NPV 求和 (FR-A04, FR-B05, Eq. 29)
+    
+    LaTeX notation:
+      Val_{long,H} = Σ_{i ∈ I_H} NPV(Player_i)
+    
+    其中球员 NPV 基于：
+      - 剩余合同价值
+      - 预期产出价值
+      - 潜力价值
+    
+    Args:
+        roster: 终端时刻阵容
+        discount_rate: 折现率 r
+        years_ahead: 预测年数
+        
+    Returns:
+        V_T: 阵容终端价值 ($M)
+    """
+    if not roster:
+        return 0.0
+    
+    total_npv = 0.0
+    
+    for player in roster.values():
+        # 球员 NPV = 预期产出价值 - 薪资成本的 NPV
+        
+        # 预期产出价值：基于 PPS 和 potential
+        annual_value = player.pps * 0.5 * player.potential  # $M per year equivalent
+        
+        # 合同年限内的价值
+        contract_years = min(player.remaining_years, years_ahead)
+        
+        # 折现因子求和: Σ 1/(1+r)^t
+        discount_factors = [(1 / (1 + discount_rate)) ** t for t in range(1, contract_years + 1)]
+        discount_sum = sum(discount_factors) if discount_factors else 0.0
+        
+        # 产出价值 NPV
+        output_npv = annual_value * discount_sum
+        
+        # 薪资成本 NPV
+        salary_npv = player.salary * discount_sum
+        
+        # 净价值
+        player_npv = output_npv - salary_npv
+        
+        # 只考虑正价值球员（避免负资产拉低终端价值）
+        if player_npv > 0:
+            total_npv += player_npv
+    
+    return total_npv

@@ -164,16 +164,21 @@ class ContractDecision:
         y_ext: 续约年数 [0, 5]
         n_min: 底薪合同数量 [0, 10]
         r_bonus: 奖金比例 [0, 0.3]
+        extension_targets: 续约目标球员 ID 列表 (FR-C05)
     """
     y_ext: int = 0
     n_min: int = 2
     r_bonus: float = 0.1
+    extension_targets: Optional[List[str]] = None  # 续约目标球员 ID 列表
     
     def __post_init__(self):
         """验证参数范围"""
         assert 0 <= self.y_ext <= 5, f"y_ext must be in [0, 5], got {self.y_ext}"
         assert 0 <= self.n_min <= 10, f"n_min must be in [0, 10], got {self.n_min}"
         assert 0.0 <= self.r_bonus <= 0.3, f"r_bonus must be in [0, 0.3], got {self.r_bonus}"
+        # 初始化空列表以避免 mutable default
+        if self.extension_targets is None:
+            self.extension_targets = []
 
 
 @dataclass

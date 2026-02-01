@@ -13,6 +13,7 @@ from src.core.state import State
 from src.core.types import Decision, SolverStatus
 from src.core.params import InputParameters, FixedParameters, ConfigurableParameters
 from src.scenarios.generator import ScenarioSet, generate_scenarios
+from src.scenarios.ambiguity import MomentAmbiguitySet
 from src.solver.bundle import ProximalBundleMethod, BundleConfig, grid_search_w
 from src.solver.objective import SolverResult, compute_scenario_objectives
 from src.solver.constraints import build_all_constraints, check_feasibility
@@ -39,12 +40,24 @@ class EngineConfig:
         use_grid_search: 是否使用网格搜索 w*
         verbose: 是否输出详细日志
         save_history: 是否保存历史
+        
+        # DRO 模糊集参数 (FR-A07, Eq. 16-17)
+        injury_mu_bar: 伤病率均值估计 \\hat{\\mu}
+        injury_sigma_bar: 伤病率标准差估计 \\hat{\\sigma}
+        injury_rho_mu: 均值置信半径 \\rho_{\\mu}
+        injury_rho_sigma: 标准差置信半径 \\rho_{\\sigma}
     """
     use_dro: bool = True
     use_cvar: bool = True
     use_grid_search: bool = True
     verbose: bool = True
     save_history: bool = True
+    
+    # DRO 模糊集参数 (FR-A07)
+    injury_mu_bar: float = 0.10       # 伤病率均值估计
+    injury_sigma_bar: float = 0.05    # 伤病率标准差估计
+    injury_rho_mu: float = 0.02       # 均值置信半径
+    injury_rho_sigma: float = 0.01    # 标准差置信半径
 
 
 class NYKADMSEngine:
@@ -67,6 +80,36 @@ class NYKADMSEngine:
         self.solver = ProximalBundleMethod()
         self.history: List[SolverResult] = []
         self.w_star: float = 0.5  # 当前最优权重
+        
+        # FR-A07: 创建 DRO 伤病模糊集
+        self.ambiguity_set: Optional[MomentAmbiguitySet] = None
+        if self.config.use_dro:
+            self._initialize_ambiguity_set()
+    
+    def _initialize_ambiguity_set(self, n_players: int = 15) -> None:
+        """
+        初始化 DRO 模糊集 (FR-A07, Eq. 16-17)
+        
+        使用配置中的 DRO 参数创建 MomentAmbiguitySet。
+        
+        Args:
+            n_players: 球员数量（用于确定模糊集维度）
+        """
+        import numpy as np
+        
+        # 从配置读取参数
+        mu_bar = self.config.injury_mu_bar      # 伤病率均值估计
+        sigma_bar = self.config.injury_sigma_bar  # 伤病率标准差估计
+        rho_mu = self.config.injury_rho_mu      # 均值置信半径
+        rho_sigma = self.config.injury_rho_sigma  # 标准差置信半径
+        
+        # 为每个球员创建伤病率模糊集
+        self.ambiguity_set = MomentAmbiguitySet(
+            mu_hat=np.full(n_players, mu_bar),
+            sigma_hat=np.full(n_players, sigma_bar),
+            rho_mu=np.full(n_players, rho_mu),
+            rho_sigma=np.full(n_players, rho_sigma),
+        )
     
     def load_inputs(self, inputs: InputParameters) -> None:
         """
@@ -212,7 +255,12 @@ class NYKADMSEngine:
         # 计算绩效指标
         ts_raw = compute_ts_raw(state.roster)
         chem = compute_chemistry(state.chemistry)
-        injury_dro = compute_injury_dro(state.roster, scenario.injury_rates)
+        # FR-A07: 传递 ambiguity_set 到 compute_injury_dro
+        injury_dro = compute_injury_dro(
+            state.roster,
+            scenario.injury_rates,
+            ambiguity_set=self.ambiguity_set,
+        )
         staff = compute_staff_effect()
         ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
         wins = wins_from_strength(ts_adj)

@@ -15,7 +15,7 @@ from src.core.state import State
 from src.core.types import Decision, SolverStatus
 from src.core.params import FixedParameters, ConfigurableParameters
 from src.scenarios.generator import ScenarioSet, ScenarioParameters
-from src.models.finance import compute_profit, compute_terminal_value
+from src.models.finance import compute_profit, compute_terminal_value, compute_terminal_value_npv
 from src.models.performance import (
     compute_ts_raw,
     compute_chemistry,
@@ -100,6 +100,8 @@ def compute_scenario_profit(
     decision: Decision,
     scenario: ScenarioParameters,
     params: ConfigurableParameters,
+    *,
+    ambiguity_set: Optional['MomentAmbiguitySet'] = None,
 ) -> float:
     """
     计算单个场景的利润
@@ -109,6 +111,7 @@ def compute_scenario_profit(
         decision: 当前决策
         scenario: 场景参数
         params: 可配置参数
+        ambiguity_set: DRO 模糊集 (FR-A07, 可选)
         
     Returns:
         profit: 场景利润 ($M)
@@ -121,6 +124,7 @@ def compute_scenario_profit(
     injury_dro = compute_injury_dro(
         roster=state.roster,
         scenario_injury_rates=scenario.injury_rates,
+        ambiguity_set=ambiguity_set,  # FR-A07: 传递模糊集
     )
     staff = compute_staff_effect()
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
@@ -179,6 +183,8 @@ def compute_scenario_perf(
     decision: Decision,
     scenario: ScenarioParameters,
     params: ConfigurableParameters,
+    *,
+    ambiguity_set: Optional['MomentAmbiguitySet'] = None,
 ) -> float:
     """
     计算单个场景的绩效 Perf_t (Eq. 19)
@@ -191,6 +197,7 @@ def compute_scenario_perf(
         decision: 当前决策
         scenario: 场景参数
         params: 可配置参数
+        ambiguity_set: DRO 模糊集 (FR-A07, 可选)
         
     Returns:
         perf: 场景绩效值 [0, 1]
@@ -201,6 +208,7 @@ def compute_scenario_perf(
     injury_dro = compute_injury_dro(
         roster=state.roster,
         scenario_injury_rates=scenario.injury_rates,
+        ambiguity_set=ambiguity_set,  # FR-A07: 传递模糊集
     )
     staff = compute_staff_effect()
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
@@ -210,6 +218,57 @@ def compute_scenario_perf(
     perf = 1.0 / (1.0 + np.exp(-0.05 * (ts_adj - 50)))
     
     return float(perf)
+
+
+def compute_cumulative_objective(
+    profit_sequence: List[float],
+    perf_sequence: List[float],
+    w: float,
+    gamma: float = 0.95,
+    terminal_value: float = 0.0,
+) -> float:
+    """
+    计算多期累积目标函数 (FR-A03, Eq. 30)
+    
+    LaTeX notation:
+      J = Σ_{t=0}^{H-1} γ^t (w·Profit_t + (1-w)·Perf_t) + γ^H · Val_{long,H}
+    
+    其中:
+      - γ: 折现因子 (月度)
+      - w: 利润-绩效权衡参数 [0, 1]
+      - Profit_t: 第 t 期利润
+      - Perf_t: 第 t 期绩效
+      - Val_{long,H}: 终端价值
+    
+    Args:
+        profit_sequence: 各期利润列表 [T]
+        perf_sequence: 各期绩效列表 [T]
+        w: 利润-绩效权重
+        gamma: 月度折现因子
+        terminal_value: 终端价值 Val_{long,H}
+        
+    Returns:
+        J: 累积目标函数值
+    """
+    if len(profit_sequence) != len(perf_sequence):
+        raise ValueError("Profit and performance sequences must have same length")
+    
+    H = len(profit_sequence)
+    cumulative = 0.0
+    
+    # Eq. 30: Σ γ^t (w·Profit_t + (1-w)·Perf_t)
+    for t in range(H):
+        discount_factor = gamma ** t
+        weighted_value = w * profit_sequence[t] + (1 - w) * perf_sequence[t]
+        cumulative += discount_factor * weighted_value
+    
+    # 终端价值项: γ^H · Val_{long,H}
+    # (FR-A04): 正确折现到初始时刻
+    if terminal_value > 0:
+        terminal_discount = gamma ** H
+        cumulative += terminal_discount * terminal_value
+    
+    return cumulative
 
 
 def compute_objective(
@@ -290,13 +349,17 @@ def compute_objective(
     # CVaR (用于诊断，不作为目标项)
     cvar = scenario_set.cvar(profits, alpha=params.alpha)
     
-    # 终端价值 (Eq. 29)
+    # 终端价值 (Eq. 29) - FR-A04 修复：使用球员 NPV 和正确折现
     terminal_value = 0.0
     if include_terminal and remaining_horizon > 0:
-        terminal_value = compute_terminal_value(state)
-        # 折现到当前
-        discount_factor = 1 / (1 + discount_rate) ** (remaining_horizon / 12)
-        objective += discount_factor * terminal_value / remaining_horizon
+        # 使用球员 NPV 求和计算终端价值
+        terminal_value = compute_terminal_value_npv(state.roster, discount_rate=discount_rate)
+        
+        # FR-A04 修复：正确折现到当前时刻
+        # 月度折现因子 γ = 1/(1 + r/12)
+        monthly_discount = 1 / (1 + discount_rate / 12)
+        terminal_discount = monthly_discount ** remaining_horizon
+        objective += terminal_discount * terminal_value
     
     details = {
         'expected_profit': expected_profit,

@@ -111,6 +111,48 @@ class TestComputeInjuryDRO:
         # 无额外伤病率时，因子应接近 1.0
         factor = compute_injury_dro(sample_roster, scenario_injury_rates={})
         assert factor > 0.8, f"健康阵容因子应接近 1.0: {factor}"
+    
+    def test_dro_produces_conservative_result(self, sample_roster):
+        """
+        SC-003: DRO 保守性测试
+        
+        验证使用 DRO 模糊集时，伤病系数比不使用 DRO 更保守（更低）
+        """
+        import numpy as np
+        from src.scenarios.ambiguity import MomentAmbiguitySet
+        
+        n_players = len(sample_roster)
+        
+        # 创建模糊集（伤病率有不确定性）
+        ambiguity_set = MomentAmbiguitySet(
+            mu_hat=np.full(n_players, 0.1),      # 10% 伤病率均值
+            sigma_hat=np.full(n_players, 0.05),  # 5% 标准差
+            rho_mu=np.full(n_players, 0.03),     # 3% 均值不确定性
+            rho_sigma=np.full(n_players, 0.02),  # 2% 标准差不确定性
+        )
+        
+        # 场景伤病率
+        injury_rates = {pid: 0.1 for pid in sample_roster.keys()}
+        
+        # 不使用 DRO
+        factor_no_dro = compute_injury_dro(
+            sample_roster,
+            scenario_injury_rates=injury_rates,
+            ambiguity_set=None,
+        )
+        
+        # 使用 DRO
+        factor_dro = compute_injury_dro(
+            sample_roster,
+            scenario_injury_rates=injury_rates,
+            ambiguity_set=ambiguity_set,
+        )
+        
+        # DRO 应产生更保守（更低）的因子
+        assert factor_dro <= factor_no_dro, (
+            f"DRO should produce more conservative result: "
+            f"DRO={factor_dro:.4f} vs no-DRO={factor_no_dro:.4f}"
+        )
 
 
 class TestComputeTSAdj:

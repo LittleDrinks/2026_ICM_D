@@ -132,6 +132,51 @@ class TestComputeTotalRevenue:
         wins = 50
         total = compute_total_revenue(sample_state, sample_decision, wins)
         assert total > 0
+    
+    def test_revenue_chain_monotonic(self, sample_state, sample_decision):
+        """
+        SC-001: 收入链路单调性测试
+        
+        验证 Wins → S_sat → Revenue 链路正确：
+        更高胜场数应产生更高收入
+        """
+        win_sequence = [30, 40, 50, 60, 70]
+        revenues = [
+            compute_total_revenue(sample_state, sample_decision, w)
+            for w in win_sequence
+        ]
+        
+        # 验证单调递增
+        for i in range(len(revenues) - 1):
+            assert revenues[i] < revenues[i + 1], (
+                f"Revenue should increase with wins: "
+                f"wins={win_sequence[i]}→{win_sequence[i+1]}, "
+                f"revenue={revenues[i]:.2f}→{revenues[i+1]:.2f}"
+            )
+    
+    def test_revenue_uses_saturation(self, sample_state, sample_decision):
+        """
+        验证收入函数内部使用饱和度
+        
+        测试极端胜场差异应产生明显收入差异
+        """
+        rev_low = compute_total_revenue(sample_state, sample_decision, wins=20)
+        rev_high = compute_total_revenue(sample_state, sample_decision, wins=70)
+        
+        # 70 胜 vs 20 胜，收入差距应显著（至少 20%）
+        ratio = rev_high / rev_low if rev_low > 0 else float('inf')
+        assert ratio > 1.2, f"Revenue ratio {ratio:.2f} should be > 1.2 for 70 vs 20 wins"
+    
+    def test_saturation_midpoint(self):
+        """
+        验证饱和度中点
+        
+        当 wins = W_0 = 41 时，S_sat 应接近 K/2 = 0.5
+        """
+        from src.models.performance import compute_saturation
+        
+        s_sat = compute_saturation(wins=41.0, K=1.0, r=0.15, W_0=41.0)
+        assert abs(s_sat - 0.5) < 0.01, f"S_sat at midpoint should be 0.5, got {s_sat:.4f}"
 
 
 class TestComputeSalaryCost:

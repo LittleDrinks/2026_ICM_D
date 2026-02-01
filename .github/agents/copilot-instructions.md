@@ -5,6 +5,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-01
 ## Active Technologies
 - Python 3.10 + NumPy, SciPy, Pandas, PyYAML, CVXPY, HiGHS, pytest (001-nyk-adms-model)
 - YAML/CSV 文件 (001-nyk-adms-model)
+- Python 3.10 (conda `mcm` 环境) + numpy>=1.24, scipy>=1.10, pandas>=2.0, cvxpy>=1.4, highspy>=1.5 (002-formula-alignment-fix)
+- CSV 文件 (data/)、YAML 配置 (src/data/config/) (002-formula-alignment-fix)
 
 - Python 3.10+ + NumPy, SciPy, Pandas, CVXPY, HiGHS (001-nyk-adms-model)
 
@@ -24,6 +26,7 @@ cd src; pytest; ruff check .
 Python 3.10+: Follow standard conventions
 
 ## Recent Changes
+- 002-formula-alignment-fix: Added Python 3.10 (conda `mcm` 环境) + numpy>=1.24, scipy>=1.10, pandas>=2.0, cvxpy>=1.4, highspy>=1.5
 - 001-nyk-adms-model: Added Python 3.10 + NumPy, SciPy, Pandas, PyYAML, CVXPY, HiGHS, pytest
 
 - 001-nyk-adms-model: Added Python 3.10+ + NumPy, SciPy, Pandas, CVXPY, HiGHS
