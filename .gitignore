@@ -63,4 +63,5 @@ Thumbs.db
 # Data (可选：大型数据文件)
 *.csv
 *.xlsx
+!data/demo/*.csv
 !src/data/config/*.yaml

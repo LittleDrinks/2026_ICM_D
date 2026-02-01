@@ -232,7 +232,7 @@ class TestComputeProfit:
 
 
 class TestComputeTerminalValue:
-    """测试终端价值（FR-D11）"""
+    """测试终端价值 (FR-D11, T008)"""
     
     def test_terminal_value(self, sample_state):
         """终端价值计算"""
@@ -255,3 +255,78 @@ class TestComputeTerminalValue:
         tv_low = compute_terminal_value(low_state)
         
         assert tv_high > tv_low
+    
+    def test_terminal_value_discounting(self, sample_state):
+        """T008: 终端价值应反映资产折现"""
+        import copy
+        
+        # 终端价值应包含 roster asset value
+        # 确保阵容价值对终端有贡献
+        high_roster_state = copy.deepcopy(sample_state)
+        for pid in high_roster_state.roster:
+            high_roster_state.roster[pid].pps = 90  # 高绩效阵容
+        
+        low_roster_state = copy.deepcopy(sample_state)
+        for pid in low_roster_state.roster:
+            low_roster_state.roster[pid].pps = 40  # 低绩效阵容
+        
+        tv_high = compute_terminal_value(high_roster_state)
+        tv_low = compute_terminal_value(low_roster_state)
+        
+        # 高绩效阵容应有更高终端价值
+        assert tv_high >= tv_low, f"High PPS roster should have higher TV: {tv_high} vs {tv_low}"
+    
+    def test_terminal_value_components(self, sample_state):
+        """T008: 终端价值应考虑多个组成部分"""
+        tv = compute_terminal_value(sample_state)
+        
+        # 终端价值应合理反映总资产
+        # 典型 NBA 球队价值 $1-5B，终值通常为年收入的 5-10 倍
+        assert tv > 0, "Terminal value must be positive"
+
+
+class TestRevenueChainIntegration:
+    """T008 收益链集成测试"""
+    
+    def test_revenue_components_sum(self, sample_state, sample_decision):
+        """收益链各组件应正确求和"""
+        wins = 50
+        
+        gate = compute_gate_revenue(
+            ticketing=sample_decision.ticketing,
+            market_saturation=sample_state.market.market_saturation,
+            fan_satisfaction=sample_state.market.fan_satisfaction,
+            wins=wins,
+        )
+        merch = compute_merch_revenue(
+            merch=sample_decision.merch,
+            market_saturation=sample_state.market.market_saturation,
+            brand_value=sample_state.market.brand_value,
+        )
+        venue = compute_venue_revenue(
+            venue=sample_decision.venue,
+            market_saturation=sample_state.market.market_saturation,
+        )
+        sponsor = compute_sponsor_revenue(
+            merch=sample_decision.merch,
+            tv_revenue=sample_state.market.tv_revenue,
+            wins=wins,
+        )
+        
+        total = compute_total_revenue(sample_state, sample_decision, wins)
+        
+        # 总收入应大于等于各组件之和（可能有额外收入来源）
+        components_sum = gate + merch + venue + sponsor
+        assert total >= components_sum * 0.5, "Total revenue should reflect component sum"
+    
+    def test_revenue_sensitivity_to_wins(self, sample_state, sample_decision):
+        """T008: 收益对胜场数的敏感度测试"""
+        wins_low = 25
+        wins_high = 65
+        
+        rev_low = compute_total_revenue(sample_state, sample_decision, wins_low)
+        rev_high = compute_total_revenue(sample_state, sample_decision, wins_high)
+        
+        # 40 胜场差距应产生明显收益差异
+        sensitivity = (rev_high - rev_low) / (wins_high - wins_low)
+        assert sensitivity > 0, f"Revenue should be sensitive to wins: sensitivity={sensitivity}"

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 from pathlib import Path
 import yaml
+import csv
 
 
 @dataclass
@@ -42,6 +43,7 @@ class FixedParameters:
     # 财务约束
     r_debt: float = 0.05      # 债务利率 (年化)
     min_dscr: float = 1.2     # 最低偿债覆盖率 (Debt Service Coverage Ratio)
+    C_min: float = 10.0       # 最低现金要求 ($M)
     D_max: float = 500.0      # 最大债务限额 ($M)
     
     # 阵容约束
@@ -81,6 +83,14 @@ class ConfigurableParameters:
         solver_verbose: 求解器日志
         solver_timeout: 求解器超时
         mip_gap: MIP 相对间隙容差
+        subproblem_max_iter: 子问题最大迭代次数
+        subproblem_tol: 子问题收敛容差
+        feas_pump_max_iter: 可行性泵最大迭代
+        feas_pump_tol: 可行性泵容差
+        dro_enabled: 是否启用 DRO
+        dro_confidence_level: DRO 置信水平
+        cvar_budget_enabled: 是否启用 CVaR 预算约束
+        cvar_budget_eta: CVaR 预算参数 eta
     """
     # 绩效模型参数 (Eq. 1)
     a0: float = 0.0           # 胜场映射截距
@@ -108,6 +118,16 @@ class ConfigurableParameters:
     solver_timeout: int = 3600     # 求解器超时 (秒)
     mip_gap: float = 0.01          # MIP 相对间隙容差
     
+    # 子问题 / 算法配置
+    subproblem_max_iter: int = 100
+    subproblem_tol: float = 1e-4
+    feas_pump_max_iter: int = 50
+    feas_pump_tol: float = 1e-3
+    dro_enabled: bool = True
+    dro_confidence_level: float = 0.95
+    cvar_budget_enabled: bool = True
+    cvar_budget_eta: float = 0.25
+
     # Proximal Bundle Method 参数 (Eq. 32)
     bundle_max_iter: int = 100     # Bundle Method 最大迭代
     bundle_tol: float = 1e-4       # 收敛容差
@@ -148,6 +168,7 @@ class InitialStateParameters:
         initial_debt: 初始债务 ($M)
         cap_2026: 2025-26 工资帽 ($M)
         cap_growth: 工资帽年增长率
+        luxury_tax_threshold: 奢侈税阈值 ($M)
         roster_file: 阵容文件路径（可选）
         initial_fan_sat: 初始球迷满意度
         initial_brand: 初始品牌价值 ($M)
@@ -157,8 +178,9 @@ class InitialStateParameters:
     initial_debt: float = 100.0    # 初始债务 ($M)
     
     # 联盟
-    cap_2026: float = 140.0        # 2025-26 工资帽 ($M)
+    cap_2026: float = 140.588      # 2025-26 工资帽 ($M)
     cap_growth: float = 0.05       # 工资帽年增长率
+    luxury_tax_threshold: float = 170.814 # 奢侈税阈值 ($M)
     
     # 阵容 (从文件加载或模拟)
     roster_file: Optional[str] = None
@@ -172,6 +194,7 @@ class InitialStateParameters:
         assert self.initial_cash >= 0, f"initial_cash must be >= 0, got {self.initial_cash}"
         assert self.initial_debt >= 0, f"initial_debt must be >= 0, got {self.initial_debt}"
         assert self.cap_2026 > 0, f"cap_2026 must be > 0, got {self.cap_2026}"
+        assert self.luxury_tax_threshold > 0, f"luxury_tax_threshold must be > 0, got {self.luxury_tax_threshold}"
         assert 0 <= self.initial_fan_sat <= 1, f"initial_fan_sat must be in [0, 1], got {self.initial_fan_sat}"
 
 
@@ -189,6 +212,167 @@ class InputParameters:
     configurable: ConfigurableParameters = field(default_factory=ConfigurableParameters)
     initial: InitialStateParameters = field(default_factory=InitialStateParameters)
     
+    @classmethod
+    def from_csv(cls, path: str) -> 'InputParameters':
+        """
+        从 CSV 配置文件加载参数
+        
+        Args:
+            path: CSV 文件路径
+            
+        Returns:
+            InputParameters: 输入参数对象
+        """
+        fixed_data = {}
+        config_data = {}
+        initial_data = {}
+        
+        type_converters = {
+            'int': int,
+            'float': float,
+            'bool': lambda x: str(x).lower() in ('true', '1', 'yes'),
+            'str': str,
+        }
+        
+        with open(path, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                category = row['category']
+                name = row['name']
+                value_str = row['value']
+                value_type = row['type']
+                
+                # 跳过空值（可选参数）
+                if value_str == '' or value_str is None:
+                    value = None
+                else:
+                    converter = type_converters.get(value_type, str)
+                    value = converter(value_str)
+                
+                if category == 'fixed':
+                    fixed_data[name] = value
+                elif category == 'configurable':
+                    config_data[name] = value
+                elif category == 'initial':
+                    initial_data[name] = value
+        
+        # 过滤 None 值
+        fixed_data = {k: v for k, v in fixed_data.items() if v is not None}
+        config_data = {k: v for k, v in config_data.items() if v is not None}
+        initial_data = {k: v for k, v in initial_data.items() if v is not None}
+        
+        # 确保数据类型正确(有些可选参数可能是None)
+        # 注意: 这里假设 dataclass 的 __init__ 会处理默认值, 若CSV中缺少某些键, 则使用默认值
+        
+        fixed = FixedParameters(**fixed_data)
+        configurable = ConfigurableParameters(**config_data)
+        initial = InitialStateParameters(**initial_data)
+        
+        return cls(fixed=fixed, configurable=configurable, initial=initial)
+
+    def to_csv(self, path: str) -> None:
+        """
+        保存参数到 CSV 配置文件
+        
+        Args:
+            path: CSV 文件路径
+        """
+        from dataclasses import asdict
+        
+        # 参数描述映射
+        descriptions = {
+            # Fixed
+            'H': '规划期限(月)',
+            'delta_t': '时间步长(月)',
+            'T0': '竞争力窗口(月)',
+            'alpha': 'CVaR置信水平',
+            'eta': '风险预算',
+            'S_min': '最低竞争力阈值',
+            'r_debt': '债务利率(年化)',
+            'min_dscr': '最低偿债覆盖率',
+            'D_max': '最大债务限额($M)',
+            'roster_min': '最少阵容人数',
+            'roster_max': '最多阵容人数',
+            # Configurable
+            'a0': '胜场映射截距(Eq.1)',
+            'a1': '胜场映射斜率(Eq.1)',
+            'chem_base': '化学基础系数(Eq.5)',
+            'chem_streak': '连胜增益(Eq.5)',
+            'chem_stability': '稳定性增益(Eq.5)',
+            'coach_effect': '教练系数(Eq.7)',
+            'sat_alpha': '饱和度计算参数',
+            'sat_beta': '饱和度计算参数',
+            'n_scenarios': '场景数量',
+            'random_seed': '随机种子',
+            'solver_backend': 'CVXPY后端',
+            'solver_verbose': '求解器日志',
+            'solver_timeout': '求解器超时(秒)',
+            'mip_gap': 'MIP相对间隙容差',
+            'subproblem_max_iter': '子问题最大迭代次数',
+            'subproblem_tol': '子问题收敛容差',
+            'feas_pump_max_iter': '可行性泵最大迭代',
+            'feas_pump_tol': '可行性泵容差',
+            'dro_enabled': '是否启用DRO',
+            'dro_confidence_level': 'DRO置信水平',
+            'cvar_budget_enabled': '是否启用CVaR预算约束',
+            'cvar_budget_eta': 'CVaR预算参数eta',
+            'bundle_max_iter': 'Bundle最大迭代',
+            'bundle_tol': '收敛容差',
+            'bundle_step': '步长参数',
+            'bundle_mu': '近端参数μ',
+            'bundle_m_L': '线搜索下降因子',
+            'bundle_size': 'Bundle最大大小',
+            'lagrangian_max_iter': 'Lagrangian最大迭代',
+            'lagrangian_step_init': '初始步长',
+            'lagrangian_step_decay': '步长衰减',
+            'w_grid_min': '权重下界',
+            'w_grid_max': '权重上界',
+            'w_grid_step': '网格步长',
+            # Initial
+            'initial_cash': '初始现金($M)',
+            'initial_debt': '初始债务($M)',
+            'cap_2026': '2025-26工资帽($M)',
+            'cap_growth': '工资帽年增长率',
+            'luxury_tax_threshold': '奢侈税阈值($M)',
+            'initial_fan_sat': '初始球迷满意度',
+            'initial_brand': '初始品牌价值($M)',
+            'roster_file': '阵容文件路径',
+        }
+        
+        def get_type_name(value) -> str:
+            if isinstance(value, bool):
+                return 'bool'
+            elif isinstance(value, int):
+                return 'int'
+            elif isinstance(value, float):
+                return 'float'
+            else:
+                return 'str'
+        
+        rows = []
+        
+        # Helper to process each section
+        def process_section(section_name, data_obj):
+            for name, value in asdict(data_obj).items():
+                rows.append({
+                    'category': section_name,
+                    'name': name,
+                    'value': value if value is not None else '',
+                    'type': get_type_name(value) if value is not None else 'str',
+                    'description': descriptions.get(name, ''),
+                    'min': '',
+                    'max': '',
+                })
+
+        process_section('fixed', self.fixed)
+        process_section('configurable', self.configurable)
+        process_section('initial', self.initial)
+        
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=['category', 'name', 'value', 'type', 'description', 'min', 'max'])
+            writer.writeheader()
+            writer.writerows(rows)
+
     @classmethod
     def from_yaml(cls, path: str) -> 'InputParameters':
         """

@@ -47,6 +47,9 @@ class SolverStatus(Enum):
 # 决策变量数据类 (Section 5)
 # ============================================================================
 
+# @var: p_reg (float) - 常规票价乘数
+# @var: d_sea (float) - 季票折扣率
+# @var: m_prem (float) - 溢价场次乘数
 @dataclass
 class TicketingDecision:
     """
@@ -73,6 +76,9 @@ class TicketingDecision:
         return self.p_reg * (1 - self.d_sea) * self.m_prem
 
 
+# @var: p_merc (float) - 商品价格乘数
+# @var: n_spon (int) - 赞助商数量
+# @var: r_stream (float) - 流媒体收入乘数
 @dataclass
 class MerchDecision:
     """
@@ -94,6 +100,9 @@ class MerchDecision:
         assert 0.5 <= self.r_stream <= 2.0, f"r_stream must be in [0.5, 2.0], got {self.r_stream}"
 
 
+# @var: n_ads (int) - 广告位调整数
+# @var: b_maint (float) - 维护投入乘数
+# @var: p_food (float) - 餐饮价格乘数
 @dataclass
 class VenueDecision:
     """
@@ -115,25 +124,41 @@ class VenueDecision:
         assert 0.5 <= self.p_food <= 2.0, f"p_food must be in [0.5, 2.0], got {self.p_food}"
 
 
+# @var: y_star (float) - 是否引进球星决策
+# @var: r_rookie (float) - 新秀投入比例
 @dataclass
 class AcquisitionDecision:
     """
     引援决策 x_acq (Section 5.4)
     
+    T003: 扩展为支持 Table 3 决策变量
+    
     Attributes:
-        y_star: 是否引进明星球员 (0/1)
+        y_star: 引进明星球员状态 (0=否, 0.5=观望, 1=是)
         r_rookie: 新秀引援比例 [0, 1]
         target_positions: 目标位置列表
     """
-    y_star: bool = False
+    y_star: float = 0.0  # T003: 改为 float 支持 {0, 0.5, 1}
     r_rookie: float = 0.2
     target_positions: List[Position] = field(default_factory=list)
     
     def __post_init__(self):
         """验证参数范围"""
+        assert self.y_star in (0.0, 0.5, 1.0), f"y_star must be in {{0, 0.5, 1}}, got {self.y_star}"
         assert 0.0 <= self.r_rookie <= 1.0, f"r_rookie must be in [0, 1], got {self.r_rookie}"
+    
+    def to_dict(self) -> dict:
+        """转换为字典 (T003)"""
+        return {
+            "y_star": self.y_star,
+            "r_rookie": self.r_rookie,
+            "target_positions": [p.name for p in self.target_positions],
+        }
 
 
+# @var: n_st (int) - 交易球员数量
+# @var: n_pick_keep (int) - 保留选秀权数量
+# @var: n_pick_up (int) - 获取选秀权数量
 @dataclass
 class TradeDecision:
     """
@@ -153,8 +178,20 @@ class TradeDecision:
         assert 0 <= self.n_st <= 5, f"n_st must be in [0, 5], got {self.n_st}"
         assert 0 <= self.n_pick_keep <= 7, f"n_pick_keep must be in [0, 7], got {self.n_pick_keep}"
         assert 0 <= self.n_pick_up <= 3, f"n_pick_up must be in [0, 3], got {self.n_pick_up}"
+    
+    def to_dict(self) -> dict:
+        """转换为字典 (T003)"""
+        return {
+            "n_st": self.n_st,
+            "n_pick_keep": self.n_pick_keep,
+            "n_pick_up": self.n_pick_up,
+        }
 
 
+# @var: y_ext (int) - 续约年限
+# @var: n_min (int) - 底薪合同数量
+# @var: r_bonus (float) - 奖金比例
+# @var: n_waive (int) - 裁员/放弃数量
 @dataclass
 class ContractDecision:
     """
@@ -182,8 +219,25 @@ class ContractDecision:
         # 初始化空列表以避免 mutable default
         if self.extension_targets is None:
             self.extension_targets = []
+    
+    def to_dict(self) -> dict:
+        """转换为字典 (T003)"""
+        return {
+            "y_ext": self.y_ext,
+            "n_min": self.n_min,
+            "r_bonus": self.r_bonus,
+            "n_waive": self.n_waive,
+            "extension_targets": self.extension_targets or [],
+        }
 
 
+# @var: Decision (dataclass) - 综合决策向量
+# @var: x_tick (TicketingDecision) - 票务决策模块
+# @var: x_merc (MerchDecision) - 商品决策模块
+# @var: x_venue (VenueDecision) - 场馆决策模块
+# @var: x_acq (AcquisitionDecision) - 引援决策模块
+# @var: x_trade (TradeDecision) - 交易决策模块
+# @var: x_cont (ContractDecision) - 合同决策模块
 @dataclass
 class Decision:
     """
@@ -266,7 +320,7 @@ class Decision:
                 p_food=clip(float(vec[8]), 0.5, 2.0),
             ),
             acquisition=AcquisitionDecision(
-                y_star=bool(round(vec[9])),
+                y_star=float(round(vec[9] * 2) / 2),  # T003: 离散化到 {0, 0.5, 1}
                 r_rookie=clip(float(vec[10]), 0.0, 1.0),
             ),
             trade=TradeDecision(
@@ -286,3 +340,28 @@ class Decision:
     def vector_dim() -> int:
         """返回决策向量维度"""
         return 18
+    
+    def to_dict(self) -> dict:
+        """
+        转换为字典 (T003)
+        
+        Returns:
+            dict: 决策变量字典，包含获取策略相关的关键决策
+        """
+        return {
+            # 引援决策 (Table 3 核心)
+            "y_star": self.acquisition.y_star,
+            "r_rookie": self.acquisition.r_rookie,
+            # 交易决策
+            "n_st": self.trade.n_st,
+            "n_pick_keep": self.trade.n_pick_keep,
+            "n_pick_up": self.trade.n_pick_up,
+            # 合同决策
+            "y_ext": self.contract.y_ext,
+            "n_min": self.contract.n_min,
+            "r_bonus": self.contract.r_bonus,
+            # 完整子结构
+            "acquisition": self.acquisition.to_dict(),
+            "trade": self.trade.to_dict(),
+            "contract": self.contract.to_dict(),
+        }

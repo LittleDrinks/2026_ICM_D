@@ -162,10 +162,29 @@ class ProximalBundleMethod:
         best_x = x.copy()
         best_f = f_x
         
+        # T025: 初始化 Lagrangian 状态
+        lagrangian_state = LagrangianState()
+        
         # 迭代
         for k in range(self.config.max_iter):
-            # 求解 QP 子问题（近端步）
-            x_new = self._solve_qp_subproblem(x, lb, ub)
+            # T027: 使用 Lagrangian 子问题求解 (替代纯 QP 子问题)
+            # 这计算 x_new 并同时评估约束违反量
+            x_new, L_val, violations = self._solve_lagrangian_subproblem(
+                state=state,
+                scenario_set=scenario_set,
+                w=w,
+                params=params,
+                config=config,
+                lagrangian_state=lagrangian_state,
+                x_k=x,
+            )
+            
+            # T025: 更新对偶变量 (Lagrangian Dual Update)
+            # 使用简单的子梯度更新
+            step_size_dual = self.config.step_size_init / (1 + k)  # 衰减步长
+            lagrangian_state.update(violations, step_size=step_size_dual)
+            
+            # 计算新点的目标值
             
             # 计算新点的目标值
             decision_new = Decision.from_vector(x_new)
@@ -206,6 +225,35 @@ class ProximalBundleMethod:
             if step_norm < self.config.tol:
                 break
         
+        # T028: 使用可行性泵 (Feasibility Pump) 修复整数解
+        # 索引对应: merch.n_spon(4), venue.n_ads(6), trade.n_st(11-13), contract(14-16)
+        try:
+            bounds = build_decision_bounds()
+            lb = np.array([bounds[k][0] for k in sorted(bounds.keys())])[:len(x)]
+            ub = np.array([bounds[k][1] for k in sorted(bounds.keys())])[:len(x)]
+            
+            integer_indices = [4, 6, 11, 12, 13, 14, 15, 16]
+            
+            pump_x, success = feasibility_pump(best_x, integer_indices, lb, ub, max_iter=20)
+            
+            if success:
+                best_x = pump_x
+                if verbose:
+                    logger.info("Feasibility Pump: Found integer feasible solution")
+            else:
+                # 即使未完全收敛，也使用泵给出的最佳整数尝试
+                best_x = pump_x 
+                if verbose:
+                    logger.warning("Feasibility Pump: Used approximate integer solution")
+                    
+            # 更新最佳目标值 (基于整数解)
+            decision_int = Decision.from_vector(best_x)
+            best_f, _ = compute_objective(state, decision_int, scenario_set, w, params, config)
+            
+        except Exception as e:
+            if verbose:
+                logger.warning(f"Feasibility Pump skipped due to error: {e}")
+
         solve_time = time.time() - start_time
         
         # 构建结果
@@ -364,9 +412,14 @@ class ProximalBundleMethod:
         s_min = params.S_min if hasattr(params, 'S_min') else 0.48
         comp_violation = max(0, s_min - competitiveness)
         
+        # 计算流动性违反量 (Cash_t >= C_min)
+        current_cash = state.finance.cash
+        c_min = params.C_min if hasattr(params, 'C_min') else 10.0
+        liquidity_violation = max(0, c_min - current_cash)
+        
         violations = {
             'cvar': cvar_violation,
-            'liquidity': 0.0,  # 简化：假设满足
+            'liquidity': liquidity_violation,
             'dscr': 0.0,
             'competitiveness': comp_violation,
         }

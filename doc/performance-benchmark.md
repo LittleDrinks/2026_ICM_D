@@ -80,5 +80,5 @@ print(f'Single solve: {time.time() - start:.2f}s')
 "
 
 # 完整基准测试
-python run_demo.py
+python run_engine.py --months 12
 ```

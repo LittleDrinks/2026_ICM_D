@@ -70,8 +70,12 @@ main/
 ├── tests/              # 测试
 │   ├── unit/           # 单元测试
 │   └── integration/    # 集成测试
-├── docs/               # 文档
-├── main.py             # 主入口
+├── doc/                # 文档和参考资料
+│   └── legacy/         # 历史文件归档
+├── scripts/            # 工具脚本
+│   └── dev/            # 开发工具
+├── run_engine.py       # 主运行入口
+├── run_acquisition.py  # 球员获取策略
 ├── environment.yml     # Conda 环境
 └── pyproject.toml      # 项目配置
 ```
@@ -92,6 +96,30 @@ python run_engine.py --fast           # 快速模式，<1分钟
 python run_engine.py --months 6       # 运行6个月
 python run_engine.py --scenarios 200  # 使用200个场景
 ```
+
+### 球员获取策略 (US1-US3)
+
+运行球员获取策略决策引擎，输出 JSON 与 HTML 报告：
+
+```bash
+# 使用 demo 数据运行
+python run_acquisition.py --demo
+
+# 使用真实数据运行  
+python run_acquisition.py --data data/real
+
+# 覆盖 w* 权重
+python run_acquisition.py --demo --w 0.7
+
+# 查看详细日志
+python run_acquisition.py --demo --verbose
+```
+
+**输出文件**:
+- `reports/acquisition_strategy.json` - 决策变量与影响数据
+- `reports/acquisition_strategy.html` - 可视化报告（包含表格与图表）
+
+**Mock 数据说明**: demo 数据位于 `data/demo/`，字段格式已对齐真实数据要求（T027-T028）。详见 [data/demo/README.md](data/demo/README.md)。
 
 ---
 
@@ -200,11 +228,35 @@ pip install -e .
 
 ## 使用方法
 
+### 主优化引擎
+
 ```bash
 conda activate mcm
-python run_engine.py --fast           # 快速模式，<1分钟完成
-python run_engine.py --months 12      # 运行12个月优化
-python run_engine.py --scenarios 200  # 使用200个场景
+
+# 快速模式（推荐首次运行）
+python run_engine.py --fast
+
+# 标准运行（12个月）
+python run_engine.py --months 12
+
+# 自定义场景数量
+python run_engine.py --scenarios 200
+
+# 查看所有选项
+python run_engine.py --help
+```
+
+### 球员获取策略
+
+```bash
+# Demo 数据快速测试
+python run_acquisition.py --demo
+
+# 使用真实数据
+python run_acquisition.py --data data/real
+
+# 查看帮助
+python run_acquisition.py --help
 ```
 
 ---

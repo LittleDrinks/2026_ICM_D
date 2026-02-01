@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from typing import Tuple, Optional, Callable, Dict
 import numpy as np
 
-
+# @formula: Eq.31 - Moment Ambiguity Set Definition
+# @var: \mathcal{P}_t (MomentAmbiguitySet) - 矩基模糊集
 @dataclass
 class MomentAmbiguitySet:
     """
@@ -56,6 +57,8 @@ class MomentAmbiguitySet:
         """随机变量维度"""
         return len(self.mu_hat)
     
+    # @formula: Eq.31 - Worst-case Expectation over Ambiguity Set
+    # @var: \min_{P\in\mathcal{P}_t} E_P[g(\xi)] (float) - 最坏期望值
     def worst_case_expectation(
         self,
         g: Callable[[np.ndarray], float],
@@ -254,6 +257,8 @@ class MomentAmbiguitySet:
         return samples
 
 
+# @formula: Eq.31 - Ambiguity Radius Calibration
+# @var: (rho_mu, rho_sigma) (Tuple[float, float]) - 均值与标准差半径
 def compute_ambiguity_radius(
     sample_size: int,
     confidence_level: float = 0.95,
@@ -295,6 +300,8 @@ def compute_ambiguity_radius(
     return rho_mu, rho_sigma
 
 
+# @formula: Eq.31 - Ambiguity Set Update
+# @var: MomentAmbiguitySet - 更新后的模糊集
 def update_ambiguity_set(
     current_set: MomentAmbiguitySet,
     new_observations: np.ndarray,

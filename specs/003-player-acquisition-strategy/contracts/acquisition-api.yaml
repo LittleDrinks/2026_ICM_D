@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: Player Acquisition Strategy API
+  version: 0.1.0
+  description: 球员获取策略决策引擎的接口契约（CLI 可映射为本地调用）
+servers:
+  - url: http://localhost
+paths:
+  /acquisition/run:
+    post:
+      summary: 运行球员获取策略
+      description: 基于 CSV 输入运行决策引擎并产出 JSON 与 HTML 报告
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcquisitionRunRequest'
+      responses:
+        '200':
+          description: 运行成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcquisitionRunResponse'
+        '400':
+          description: 输入缺失或格式错误
+  /acquisition/report:
+    get:
+      summary: 获取最近一次 HTML 报告
+      responses:
+        '200':
+          description: HTML 报告
+          content:
+            text/html:
+              schema:
+                type: string
+components:
+  schemas:
+    AcquisitionRunRequest:
+      type: object
+      required:
+        - data_dir
+      properties:
+        data_dir:
+          type: string
+          description: CSV 输入目录路径
+        w_override:
+          type: number
+          description: 可选，覆盖 w* 权重
+        demo:
+          type: boolean
+          description: 是否使用 demo 数据
+    AcquisitionRunResponse:
+      type: object
+      required:
+        - report_html
+        - report_json
+      properties:
+        report_html:
+          type: string
+          description: HTML 报告文件路径
+        report_json:
+          type: string
+          description: JSON 决策输出路径
+        decisions:
+          $ref: '#/components/schemas/Decision'
+        impacts:
+          type: object
+          properties:
+            profit_delta:
+              type: number
+            wins_delta:
+              type: number
+            s_sat_delta:
+              type: number
+    Decision:
+      type: object
+      properties:
+        y_star:
+          type: number
+          enum: [0, 0.5, 1]
+        r_rookie:
+          type: number
+        n_st:
+          type: integer
+        n_pick_keep:
+          type: integer
+        n_pick_up:
+          type: integer
+        y_ext:
+          type: integer
+        n_min:
+          type: integer
+        r_bonus:
+          type: number

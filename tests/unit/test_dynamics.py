@@ -212,3 +212,165 @@ class TestRosterTransition:
         # 最小阵容 14 人，最多裁 1 人
         assert len(new_roster) == 14
         assert len(dead_money_items) == 1
+
+
+class TestDROInjuryDynamics:
+    """T011: 测试 DRO 伤病系数对动力学的影响"""
+    
+    def test_dro_injury_factor_basic(self, sample_roster):
+        """T011: DRO 伤病因子基础计算"""
+        from src.models.performance import compute_injury_dro
+        
+        factor = compute_injury_dro(sample_roster)
+        
+        # 因子应在 (0, 1] 范围内
+        assert 0 < factor <= 1.0, f"Injury factor should be in (0, 1]: {factor}"
+    
+    def test_dro_produces_conservative_factor(self, sample_roster):
+        """T011: DRO 应产生更保守的伤病系数 (SC-003)"""
+        from src.models.performance import compute_injury_dro
+        from src.scenarios.ambiguity import MomentAmbiguitySet
+        
+        n_players = len(sample_roster)
+        
+        # 创建模糊集
+        ambiguity_set = MomentAmbiguitySet(
+            mu_hat=np.full(n_players, 0.15),      # 15% 伤病率均值
+            sigma_hat=np.full(n_players, 0.08),   # 8% 标准差
+            rho_mu=np.full(n_players, 0.05),      # 5% 均值不确定性
+            rho_sigma=np.full(n_players, 0.03),   # 3% 标准差不确定性
+        )
+        
+        injury_rates = {pid: 0.15 for pid in sample_roster.keys()}
+        
+        # 不使用 DRO
+        factor_no_dro = compute_injury_dro(
+            sample_roster,
+            scenario_injury_rates=injury_rates,
+            ambiguity_set=None,
+        )
+        
+        # 使用 DRO
+        factor_dro = compute_injury_dro(
+            sample_roster,
+            scenario_injury_rates=injury_rates,
+            ambiguity_set=ambiguity_set,
+        )
+        
+        # DRO 应产生更保守（更低）的因子
+        assert factor_dro <= factor_no_dro + 0.01, (
+            f"DRO should be more conservative: DRO={factor_dro:.4f} vs no-DRO={factor_no_dro:.4f}"
+        )
+    
+    def test_dro_ambiguity_set_scaling(self, sample_roster):
+        """T011: 更大的模糊集应产生更保守结果"""
+        from src.models.performance import compute_injury_dro
+        from src.scenarios.ambiguity import MomentAmbiguitySet
+        
+        n_players = len(sample_roster)
+        injury_rates = {pid: 0.10 for pid in sample_roster.keys()}
+        
+        # 小模糊集
+        small_ambiguity = MomentAmbiguitySet(
+            mu_hat=np.full(n_players, 0.10),
+            sigma_hat=np.full(n_players, 0.05),
+            rho_mu=np.full(n_players, 0.01),      # 小不确定性
+            rho_sigma=np.full(n_players, 0.01),
+        )
+        
+        # 大模糊集
+        large_ambiguity = MomentAmbiguitySet(
+            mu_hat=np.full(n_players, 0.10),
+            sigma_hat=np.full(n_players, 0.05),
+            rho_mu=np.full(n_players, 0.10),      # 大不确定性
+            rho_sigma=np.full(n_players, 0.10),
+        )
+        
+        factor_small = compute_injury_dro(
+            sample_roster,
+            scenario_injury_rates=injury_rates,
+            ambiguity_set=small_ambiguity,
+        )
+        
+        factor_large = compute_injury_dro(
+            sample_roster,
+            scenario_injury_rates=injury_rates,
+            ambiguity_set=large_ambiguity,
+        )
+        
+        # 更大不确定性 → 更保守结果
+        assert factor_large <= factor_small + 0.01, (
+            f"Larger ambiguity should give lower factor: {factor_large:.4f} vs {factor_small:.4f}"
+        )
+    
+    def test_dro_injury_dynamics_integration(self, sample_player):
+        """T011: DRO 伤病动态集成测试"""
+        from src.core.state import PlayerState
+        from src.core.types import Position, ContractType
+        
+        # 创建易受伤球员 (低耐久性)
+        injury_prone = PlayerState(
+            player_id="injury_prone",
+            name="Injury Prone",
+            position=Position.PG,
+            age=30,
+            experience=8,
+            pps=70.0,
+            potential=0.9,
+            durability=50.0,  # 低耐久性
+            salary=20.0,
+            remaining_years=2,
+            contract_type=ContractType.STANDARD,
+        )
+        
+        # 创建健康球员 (高耐久性)
+        durable = PlayerState(
+            player_id="durable",
+            name="Durable",
+            position=Position.PG,
+            age=25,
+            experience=3,
+            pps=70.0,
+            potential=1.2,
+            durability=95.0,  # 高耐久性
+            salary=20.0,
+            remaining_years=4,
+            contract_type=ContractType.STANDARD,
+        )
+        
+        roster_injury = {"p1": injury_prone}
+        roster_durable = {"p1": durable}
+        
+        from src.models.performance import compute_injury_dro
+        
+        factor_injury = compute_injury_dro(roster_injury)
+        factor_durable = compute_injury_dro(roster_durable)
+        
+        # 低耐久性阵容应有更低的因子
+        assert factor_injury <= factor_durable, (
+            f"Low durability roster should have lower factor: {factor_injury:.4f} vs {factor_durable:.4f}"
+        )
+
+
+@pytest.fixture
+def sample_roster():
+    """创建样本阵容用于 DRO 测试"""
+    from src.core.state import PlayerState
+    from src.core.types import Position, ContractType
+    
+    roster = {}
+    for i in range(8):
+        roster[f"p{i}"] = PlayerState(
+            player_id=f"p{i}",
+            name=f"Player {i}",
+            position=Position(i % 5 + 1),
+            age=25 + i % 5,
+            experience=i % 8,
+            pps=60.0 + i * 3,
+            potential=1.0 + i * 0.05,
+            durability=75.0 + i * 2,
+            salary=5.0 + i * 2,
+            remaining_years=2 + (i % 3),
+            contract_type=ContractType.STANDARD,
+        )
+    return roster

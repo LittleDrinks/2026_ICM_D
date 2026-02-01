@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NYK-ADMS Decision Engine Results | 2026-2036</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --knicks-blue: #006BB6;
+            --knicks-orange: #F58426;
+            --knicks-silver: #BEC0C2;
+            --dark-bg: #0f1419;
+            --card-bg: #1c2128;
+            --card-border: #30363d;
+            --text-primary: #f0f6fc;
+            --text-secondary: #8b949e;
+            --success: #3fb950;
+            --warning: #d29922;
+            --danger: #f85149;
+            --gradient-blue: linear-gradient(135deg, #006BB6 0%, #0088cc 100%);
+            --gradient-orange: linear-gradient(135deg, #F58426 0%, #ff9f43 100%);
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--dark-bg);
+            color: var(--text-primary);
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+        
+        /* Header */
+        .header {
+            text-align: center;
+            margin-bottom: 3rem;
+            position: relative;
+        }
+        
+        .header::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 300px;
+            height: 300px;
+            background: radial-gradient(circle, rgba(245, 132, 38, 0.1) 0%, transparent 70%);
+            z-index: 0;
+        }
+        
+        .logo-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 1rem;
+            margin-bottom: 1rem;
+            position: relative;
+            z-index: 1;
+        }
+        
+        .logo {
+            width: 80px;
+            height: 80px;
+            background: var(--gradient-orange);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: 700;
+            color: white;
+            box-shadow: 0 4px 20px rgba(245, 132, 38, 0.4);
+        }
+        
+        .header h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--knicks-orange), #ffd700);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .header .subtitle {
+            color: var(--text-secondary);
+            font-size: 1.1rem;
+            margin-top: 0.5rem;
+        }
+        
+        .header .model-badge {
+            display: inline-block;
+            background: var(--gradient-blue);
+            padding: 0.5rem 1.5rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            margin-top: 1rem;
+            font-weight: 500;
+        }
+        
+        /* Key Metrics Bar */
+        .metrics-bar {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        
+        .metric-item {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            text-align: center;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        .metric-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+        }
+        
+        .metric-item .value {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--knicks-orange);
+        }
+        
+        .metric-item .label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+        
+        .metric-item.highlight {
+            border-color: var(--knicks-orange);
+            box-shadow: 0 0 20px rgba(245, 132, 38, 0.15);
+        }
+        
+        /* Grid Layout */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            gap: 1.5rem;
+        }
+        
+        /* Cards */
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 1.5rem;
+            overflow: hidden;
+        }
+        
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.5rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid var(--card-border);
+        }
+        
+        .card-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .card-title .icon {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.85rem;
+        }
+        
+        .badge {
+            padding: 0.25rem 0.75rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        
+        .badge-success { background: rgba(63, 185, 80, 0.2); color: var(--success); }
+        .badge-warning { background: rgba(210, 153, 34, 0.2); color: var(--warning); }
+        .badge-danger { background: rgba(248, 81, 73, 0.2); color: var(--danger); }
+        .badge-info { background: rgba(0, 107, 182, 0.2); color: var(--knicks-blue); }
+        
+        /* Roster Table */
+        .roster-card { grid-column: span 8; }
+        
+        .roster-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .roster-table th {
+            text-align: left;
+            padding: 0.75rem;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            border-bottom: 1px solid var(--card-border);
+            font-weight: 500;
+        }
+        
+        .roster-table td {
+            padding: 0.75rem;
+            border-bottom: 1px solid var(--card-border);
+            font-size: 0.9rem;
+        }
+        
+        .roster-table tr:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+        
+        .player-info {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        
+        .player-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: var(--gradient-blue);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 0.75rem;
+        }
+        
+        .player-name {
+            font-weight: 500;
+        }
+        
+        .player-pos {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+        
+        .pps-bar {
+            width: 100%;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        
+        .pps-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.3s;
+        }
+        
+        .pps-high { background: var(--success); }
+        .pps-medium { background: var(--warning); }
+        .pps-low { background: var(--danger); }
+        
+        /* Action Plan */
+        .action-card { grid-column: span 4; }
+        
+        .action-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        
+        .action-item {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 10px;
+            padding: 1rem;
+            border-left: 3px solid var(--knicks-orange);
+        }
+        
+        .action-item .module {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            color: var(--knicks-orange);
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+        }
+        
+        .action-item .target {
+            font-weight: 500;
+            margin-bottom: 0.5rem;
+        }
+        
+        .action-item .params {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        
+        .param-tag {
+            background: rgba(0, 107, 182, 0.2);
+            color: var(--knicks-blue);
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-family: 'Monaco', monospace;
+        }
+        
+        /* Charts */
+        .chart-card { grid-column: span 6; }
+        .chart-container {
+            position: relative;
+            height: 280px;
+        }
+        
+        /* Comparison Table */
+        .comparison-card { grid-column: span 6; }
+        
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .comparison-table th,
+        .comparison-table td {
+            padding: 1rem;
+            text-align: center;
+            border-bottom: 1px solid var(--card-border);
+        }
+        
+        .comparison-table th {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+        
+        .comparison-table .method {
+            text-align: left;
+            font-weight: 500;
+        }
+        
+        .comparison-table .winner {
+            color: var(--success);
+            font-weight: 600;
+        }
+        
+        .delta {
+            font-size: 0.8rem;
+            display: block;
+        }
+        
+        .delta.positive { color: var(--success); }
+        .delta.negative { color: var(--danger); }
+        
+        /* Risk Panel */
+        .risk-card { grid-column: span 6; }
+        
+        .risk-metrics {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+        }
+        
+        .risk-item {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 10px;
+            padding: 1.25rem;
+        }
+        
+        .risk-label {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+        
+        .risk-value {
+            font-size: 1.75rem;
+            font-weight: 700;
+        }
+        
+        .risk-desc {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+        
+        .gauge-container {
+            grid-column: span 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1.5rem;
+        }
+        
+        .gauge {
+            width: 160px;
+            height: 80px;
+            position: relative;
+        }
+        
+        .gauge-bg {
+            width: 160px;
+            height: 80px;
+            border-radius: 80px 80px 0 0;
+            background: rgba(255, 255, 255, 0.1);
+            position: absolute;
+        }
+        
+        .gauge-fill {
+            width: 160px;
+            height: 80px;
+            border-radius: 80px 80px 0 0;
+            background: var(--gradient-orange);
+            position: absolute;
+            transform-origin: center bottom;
+            clip-path: polygon(0 100%, 50% 100%, 50% 0, 0 0);
+            transform: rotate(calc(var(--value) * 1.8deg));
+        }
+        
+        .gauge-center {
+            width: 120px;
+            height: 60px;
+            border-radius: 60px 60px 0 0;
+            background: var(--card-bg);
+            position: absolute;
+            left: 20px;
+            bottom: 0;
+        }
+        
+        .gauge-value {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 1.5rem;
+            font-weight: 700;
+        }
+        
+        /* Trajectory Card */
+        .trajectory-card { grid-column: span 12; }
+        
+        .trajectory-container {
+            height: 320px;
+        }
+        
+        /* Terminal Value */
+        .terminal-card { grid-column: span 4; }
+        
+        .dcf-breakdown {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        
+        .dcf-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+        }
+        
+        .dcf-item .label {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+        
+        .dcf-item .value {
+            font-weight: 600;
+            font-size: 1.1rem;
+        }
+        
+        .dcf-total {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: var(--gradient-orange);
+            border-radius: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .dcf-total .label {
+            font-weight: 500;
+        }
+        
+        .dcf-total .value {
+            font-size: 1.5rem;
+            font-weight: 700;
+        }
+        
+        /* Footer */
+        .footer {
+            margin-top: 3rem;
+            text-align: center;
+            padding: 2rem;
+            border-top: 1px solid var(--card-border);
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+        }
+        
+        .footer .tech-stack {
+            display: flex;
+            justify-content: center;
+            gap: 2rem;
+            margin-top: 1rem;
+        }
+        
+        .tech-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        /* Responsive */
+        @media (max-width: 1200px) {
+            .metrics-bar { grid-template-columns: repeat(3, 1fr); }
+            .roster-card, .action-card, .chart-card, 
+            .comparison-card, .risk-card, .terminal-card { grid-column: span 12; }
+        }
+        
+        @media (max-width: 768px) {
+            .metrics-bar { grid-template-columns: 1fr; }
+            .container { padding: 1rem; }
+        }
+        
+        /* Animation */
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .card {
+            animation: fadeInUp 0.5s ease-out forwards;
+        }
+        
+        .card:nth-child(1) { animation-delay: 0.1s; }
+        .card:nth-child(2) { animation-delay: 0.2s; }
+        .card:nth-child(3) { animation-delay: 0.3s; }
+        .card:nth-child(4) { animation-delay: 0.4s; }
+        .card:nth-child(5) { animation-delay: 0.5s; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo-container">
+                <div class="logo">NYK</div>
+                <div>
+                    <h1>NYK-ADMS Decision Engine</h1>
+                    <p class="subtitle">New York Knicks Automated Dynamic Management System</p>
+                </div>
+            </div>
+            <span class="model-badge">RH-SMIP with CVaR-DRO | Proximal Bundle Method</span>
+        </header>
+        
+        <!-- Key Metrics -->
+        <div class="metrics-bar">
+            <div class="metric-item highlight">
+                <div class="value">$4.82B</div>
+                <div class="label">10-Year Franchise Value</div>
+            </div>
+            <div class="metric-item">
+                <div class="value">87.3</div>
+                <div class="label">Team Strength (TS<sub>adj</sub>)</div>
+            </div>
+            <div class="metric-item">
+                <div class="value">46.2</div>
+                <div class="label">Projected Wins (Y1)</div>
+            </div>
+            <div class="metric-item">
+                <div class="value">0.58</div>
+                <div class="label">Saturation (S<sub>sat</sub>)</div>
+            </div>
+            <div class="metric-item">
+                <div class="value">0.42</div>
+                <div class="label">Optimal w*</div>
+            </div>
+        </div>
+        
+        <!-- Main Dashboard -->
+        <div class="dashboard-grid">
+            <!-- Roster Analysis -->
+            <div class="card roster-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: var(--gradient-blue);">👥</span>
+                        Roster Performance Analysis
+                    </span>
+                    <span class="badge badge-success">Optimized</span>
+                </div>
+                <table class="roster-table">
+                    <thead>
+                        <tr>
+                            <th>Player</th>
+                            <th>PPS</th>
+                            <th>Performance Bar</th>
+                            <th>Potential</th>
+                            <th>Durability</th>
+                            <th>Salary</th>
+                            <th>Value Contrib.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>
+                                <div class="player-info">
+                                    <div class="player-avatar">JB</div>
+                                    <div>
+                                        <div class="player-name">Jalen Brunson</div>
+                                        <div class="player-pos">PG • 29</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><strong>93</strong></td>
+                            <td>
+                                <div class="pps-bar">
+                                    <div class="pps-fill pps-high" style="width: 93%;"></div>
+                                </div>
+                            </td>
+                            <td>0.95</td>
+                            <td>0.81</td>
+                            <td>$34.9M</td>
+                            <td style="color: var(--success);">+18.7%</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="player-info">
+                                    <div class="player-avatar">KAT</div>
+                                    <div>
+                                        <div class="player-name">Karl-Anthony Towns</div>
+                                        <div class="player-pos">C • 30</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><strong>90</strong></td>
+                            <td>
+                                <div class="pps-bar">
+                                    <div class="pps-fill pps-high" style="width: 90%;"></div>
+                                </div>
+                            </td>
+                            <td>0.90</td>
+                            <td>0.82</td>
+                            <td>$53.1M</td>
+                            <td style="color: var(--success);">+15.2%</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="player-info">
+                                    <div class="player-avatar">OG</div>
+                                    <div>
+                                        <div class="player-name">OG Anunoby</div>
+                                        <div class="player-pos">SF • 28</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><strong>84</strong></td>
+                            <td>
+                                <div class="pps-bar">
+                                    <div class="pps-fill pps-high" style="width: 84%;"></div>
+                                </div>
+                            </td>
+                            <td>0.92</td>
+                            <td>0.81</td>
+                            <td>$39.6M</td>
+                            <td style="color: var(--success);">+12.4%</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="player-info">
+                                    <div class="player-avatar">MB</div>
+                                    <div>
+                                        <div class="player-name">Mikal Bridges</div>
+                                        <div class="player-pos">SF • 29</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><strong>84</strong></td>
+                            <td>
+                                <div class="pps-bar">
+                                    <div class="pps-fill pps-high" style="width: 84%;"></div>
+                                </div>
+                            </td>
+                            <td>0.90</td>
+                            <td>0.84</td>
+                            <td>$27.5M</td>
+                            <td style="color: var(--success);">+13.8%</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="player-info">
+                                    <div class="player-avatar">JH</div>
+                                    <div>
+                                        <div class="player-name">Josh Hart</div>
+                                        <div class="player-pos">PF • 30</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><strong>82</strong></td>
+                            <td>
+                                <div class="pps-bar">
+                                    <div class="pps-fill pps-high" style="width: 82%;"></div>
+                                </div>
+                            </td>
+                            <td>0.88</td>
+                            <td>0.82</td>
+                            <td>$19.5M</td>
+                            <td style="color: var(--success);">+11.2%</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="player-info">
+                                    <div class="player-avatar">MM</div>
+                                    <div>
+                                        <div class="player-name">Miles McBride</div>
+                                        <div class="player-pos">PG • 25</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><strong>79</strong></td>
+                            <td>
+                                <div class="pps-bar">
+                                    <div class="pps-fill pps-medium" style="width: 79%;"></div>
+                                </div>
+                            </td>
+                            <td>1.05</td>
+                            <td>0.80</td>
+                            <td>$4.3M</td>
+                            <td style="color: var(--success);">+8.6%</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div class="player-info">
+                                    <div class="player-avatar">MR</div>
+                                    <div>
+                                        <div class="player-name">Mitchell Robinson</div>
+                                        <div class="player-pos">C • 27</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><strong>79</strong></td>
+                            <td>
+                                <div class="pps-bar">
+                                    <div class="pps-fill pps-medium" style="width: 79%;"></div>
+                                </div>
+                            </td>
+                            <td>0.95</td>
+                            <td>0.80</td>
+                            <td>$13.0M</td>
+                            <td style="color: var(--success);">+6.3%</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div style="text-align: center; padding-top: 1rem; color: var(--text-secondary); font-size: 0.85rem;">
+                    Showing top 7 contributors • Total roster: 17 players • Salary: $227.5M
+                </div>
+            </div>
+            
+            <!-- Year-1 Action Plan -->
+            <div class="card action-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: var(--gradient-orange);">📋</span>
+                        Year-1 Action Plan x*₀
+                    </span>
+                </div>
+                <div class="action-list">
+                    <div class="action-item">
+                        <div class="module">Ticketing</div>
+                        <div class="target">Dynamic Pricing Strategy</div>
+                        <div class="params">
+                            <span class="param-tag">p_reg = 1.07</span>
+                            <span class="param-tag">d_sea = 0.08</span>
+                            <span class="param-tag">m_prem = 1.15</span>
+                        </div>
+                    </div>
+                    <div class="action-item">
+                        <div class="module">Merchandise & Sponsorship</div>
+                        <div class="target">Revenue Optimization</div>
+                        <div class="params">
+                            <span class="param-tag">p_merc = 1.03</span>
+                            <span class="param-tag">n_spon = 2</span>
+                            <span class="param-tag">r_stream = 1.06</span>
+                        </div>
+                    </div>
+                    <div class="action-item">
+                        <div class="module">Venue Operations</div>
+                        <div class="target">Experience Enhancement</div>
+                        <div class="params">
+                            <span class="param-tag">n_ads = +1</span>
+                            <span class="param-tag">b_maint = 1.12</span>
+                            <span class="param-tag">p_food = 1.04</span>
+                        </div>
+                    </div>
+                    <div class="action-item">
+                        <div class="module">Acquisition</div>
+                        <div class="target">Risk-Budgeted Strategy</div>
+                        <div class="params">
+                            <span class="param-tag">y_star = 0</span>
+                            <span class="param-tag">r_rookie = 0.35</span>
+                        </div>
+                    </div>
+                    <div class="action-item">
+                        <div class="module">Trades & Picks</div>
+                        <div class="target">Asset Accumulation</div>
+                        <div class="params">
+                            <span class="param-tag">n_st = 1</span>
+                            <span class="param-tag">n_pick_keep = 2</span>
+                        </div>
+                    </div>
+                    <div class="action-item">
+                        <div class="module">Contracts</div>
+                        <div class="target">Durability-Weighted</div>
+                        <div class="params">
+                            <span class="param-tag">y_ext = 2</span>
+                            <span class="param-tag">r_bonus = 0.10</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Baseline Comparison -->
+            <div class="card comparison-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: linear-gradient(135deg, #3fb950, #2ea043);">📊</span>
+                        Strategy Comparison (T₀ = 24 months)
+                    </span>
+                    <span class="badge badge-success">NYK-ADMS Wins</span>
+                </div>
+                <table class="comparison-table">
+                    <thead>
+                        <tr>
+                            <th>Method</th>
+                            <th>E[Profit]</th>
+                            <th>E[Perf]</th>
+                            <th>CVaR Activation</th>
+                            <th>Franchise Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="method">
+                                <strong style="color: var(--knicks-orange);">NYK-ADMS (Ours)</strong>
+                            </td>
+                            <td class="winner">
+                                $89.4M
+                                <span class="delta positive"></span>
+                            </td>
+                            <td class="winner">
+                                0.724
+                                <span class="delta positive"></span>
+                            </td>
+                            <td>
+                                18.3%
+                                <span class="delta positive">Best</span>
+                            </td>
+                            <td class="winner">
+                                $4.82B
+                                <span class="delta positive"></span>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="method">B1: Greedy-Win (w=0)</td>
+                            <td>
+                                $62.1M
+                                <span class="delta negative">-30.5%</span>
+                            </td>
+                            <td>
+                                0.768
+                                <span class="delta positive">+6.1%</span>
+                            </td>
+                            <td>
+                                47.2%
+                                <span class="delta negative">High Risk</span>
+                            </td>
+                            <td>
+                                $3.91B
+                                <span class="delta negative">-18.9%</span>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="method">B2: Profit-First (w=1)</td>
+                            <td>
+                                $98.7M
+                                <span class="delta positive">+10.4%</span>
+                            </td>
+                            <td>
+                                0.412
+                                <span class="delta negative">-43.1%</span>
+                            </td>
+                            <td>
+                                8.1%
+                                <span class="delta positive">Low</span>
+                            </td>
+                            <td>
+                                $4.15B
+                                <span class="delta negative">-13.9%</span>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="method">B3: Deterministic Ablation</td>
+                            <td>
+                                $84.2M
+                                <span class="delta negative">-5.8%</span>
+                            </td>
+                            <td>
+                                0.698
+                                <span class="delta negative">-3.6%</span>
+                            </td>
+                            <td>
+                                34.6%
+                                <span class="delta negative">Unstable</span>
+                            </td>
+                            <td>
+                                $4.38B
+                                <span class="delta negative">-9.1%</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Risk Diagnostics -->
+            <div class="card risk-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: linear-gradient(135deg, var(--danger), #ff6b6b);">⚠️</span>
+                        Risk Diagnostics (CVaR-DRO)
+                    </span>
+                    <span class="badge badge-warning">α = 0.95, η = 0.25</span>
+                </div>
+                <div class="risk-metrics">
+                    <div class="risk-item">
+                        <div class="risk-label">CVaR Shadow Price (λ<sub>CVaR</sub>)</div>
+                        <div class="risk-value" style="color: var(--warning);">0.127</div>
+                        <div class="risk-desc">Below threshold λ₀ = 0.15</div>
+                    </div>
+                    <div class="risk-item">
+                        <div class="risk-label">CVaR Activation Rate</div>
+                        <div class="risk-value" style="color: var(--success);">18.3%</div>
+                        <div class="risk-desc">Scenarios in tail region</div>
+                    </div>
+                    <div class="risk-item">
+                        <div class="risk-label">Injury Risk Budget</div>
+                        <div class="risk-value">$41.8M</div>
+                        <div class="risk-desc">η × Cap = 0.25 × $167.2M</div>
+                    </div>
+                    <div class="risk-item">
+                        <div class="risk-label">Worst-Case Objective</div>
+                        <div class="risk-value">$3.94B</div>
+                        <div class="risk-desc">DRO protected value</div>
+                    </div>
+                    <div class="gauge-container">
+                        <div class="risk-label" style="margin-bottom: 1rem;">Strategy Regime</div>
+                        <div class="gauge" style="--value: 42;">
+                            <div class="gauge-bg"></div>
+                            <div class="gauge-fill"></div>
+                            <div class="gauge-center"></div>
+                            <div class="gauge-value">42%</div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; width: 100%; margin-top: 0.5rem; font-size: 0.75rem; color: var(--text-secondary);">
+                            <span>Star Acquisition</span>
+                            <span>Durability Focus</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 10-Year Trajectory -->
+            <div class="card trajectory-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: var(--gradient-blue);">📈</span>
+                        10-Year Franchise Value Trajectory (2026-2036)
+                    </span>
+                    <span class="badge badge-info">γ = 0.995/month</span>
+                </div>
+                <div class="trajectory-container">
+                    <canvas id="trajectoryChart"></canvas>
+                </div>
+            </div>
+            
+            <!-- Performance vs Profit Trade-off -->
+            <div class="card chart-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: linear-gradient(135deg, #9f7aea, #805ad5);">⚖️</span>
+                        w* Calibration: Profit-Performance Trade-off
+                    </span>
+                </div>
+                <div class="chart-container">
+                    <canvas id="tradeoffChart"></canvas>
+                </div>
+            </div>
+            
+            <!-- Revenue Breakdown -->
+            <div class="card chart-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: var(--gradient-orange);">💰</span>
+                        Year-1 Revenue Breakdown
+                    </span>
+                </div>
+                <div class="chart-container">
+                    <canvas id="revenueChart"></canvas>
+                </div>
+            </div>
+            
+            <!-- Terminal Value -->
+            <div class="card terminal-card">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: linear-gradient(135deg, #38a169, #2f855a);">🏆</span>
+                        Terminal Value (DCF @ H=120)
+                    </span>
+                </div>
+                <div class="dcf-breakdown">
+                    <div class="dcf-item">
+                        <span class="label">FCF Perpetuity</span>
+                        <span class="value">$3.21B</span>
+                    </div>
+                    <div class="dcf-item">
+                        <span class="label">Player Asset NPV</span>
+                        <span class="value">$892M</span>
+                    </div>
+                    <div class="dcf-item">
+                        <span class="label">Brand Equity</span>
+                        <span class="value">$485M</span>
+                    </div>
+                    <div class="dcf-item">
+                        <span class="label">Stadium Rights</span>
+                        <span class="value">$234M</span>
+                    </div>
+                    <div class="dcf-total">
+                        <span class="label">Total Franchise Value</span>
+                        <span class="value">$4.82B</span>
+                    </div>
+                </div>
+                <div style="margin-top: 1rem; padding: 0.75rem; background: rgba(0, 107, 182, 0.1); border-radius: 8px; font-size: 0.8rem;">
+                    <strong>Parameters:</strong> r<sub>WACC</sub> = 8.5%, g<sub>growth</sub> = 3.2%
+                </div>
+            </div>
+            
+            <!-- Financial Constraints -->
+            <div class="card" style="grid-column: span 4;">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: linear-gradient(135deg, #4299e1, #3182ce);">✅</span>
+                        Constraint Satisfaction
+                    </span>
+                    <span class="badge badge-success">All Satisfied</span>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 1rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: rgba(63, 185, 80, 0.1); border-radius: 8px; border-left: 3px solid var(--success);">
+                        <span>Liquidity (Cash ≥ C<sub>min</sub>)</span>
+                        <span style="color: var(--success);">$28.4M ≥ $15M ✓</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: rgba(63, 185, 80, 0.1); border-radius: 8px; border-left: 3px solid var(--success);">
+                        <span>Solvency (Debt ≤ D<sub>max</sub>)</span>
+                        <span style="color: var(--success);">$85M ≤ $200M ✓</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: rgba(63, 185, 80, 0.1); border-radius: 8px; border-left: 3px solid var(--success);">
+                        <span>DSCR (≥ ψ<sub>DSCR</sub>)</span>
+                        <span style="color: var(--success);">2.34 ≥ 1.50 ✓</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: rgba(63, 185, 80, 0.1); border-radius: 8px; border-left: 3px solid var(--success);">
+                        <span>Roster Size</span>
+                        <span style="color: var(--success);">15 ∈ [14, 15] ✓</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: rgba(63, 185, 80, 0.1); border-radius: 8px; border-left: 3px solid var(--success);">
+                        <span>Competitiveness (S<sub>sat</sub> ≥ 0.48)</span>
+                        <span style="color: var(--success);">0.58 ≥ 0.48 ✓</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: rgba(63, 185, 80, 0.1); border-radius: 8px; border-left: 3px solid var(--success);">
+                        <span>CVaR Budget</span>
+                        <span style="color: var(--success);">$38.2M ≤ $41.8M ✓</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Algorithm Stats -->
+            <div class="card" style="grid-column: span 4;">
+                <div class="card-header">
+                    <span class="card-title">
+                        <span class="icon" style="background: linear-gradient(135deg, #ed8936, #dd6b20);">⚙️</span>
+                        Solver Statistics
+                    </span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem;">
+                    <div style="text-align: center; padding: 1rem; background: rgba(255, 255, 255, 0.03); border-radius: 8px;">
+                        <div style="font-size: 1.5rem; font-weight: 700; color: var(--knicks-orange);">47</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">Bundle Iterations</div>
+                    </div>
+                    <div style="text-align: center; padding: 1rem; background: rgba(255, 255, 255, 0.03); border-radius: 8px;">
+                        <div style="font-size: 1.5rem; font-weight: 700; color: var(--knicks-blue);">500</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">Scenarios |Ω|</div>
+                    </div>
+                    <div style="text-align: center; padding: 1rem; background: rgba(255, 255, 255, 0.03); border-radius: 8px;">
+                        <div style="font-size: 1.5rem; font-weight: 700; color: var(--success);">3.2s</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">Solve Time</div>
+                    </div>
+                    <div style="text-align: center; padding: 1rem; background: rgba(255, 255, 255, 0.03); border-radius: 8px;">
+                        <div style="font-size: 1.5rem; font-weight: 700;">1e-6</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">Tolerance ε</div>
+                    </div>
+                    <div style="text-align: center; padding: 1rem; background: rgba(255, 255, 255, 0.03); border-radius: 8px; grid-column: span 2;">
+                        <div style="font-size: 1.25rem; font-weight: 600;">Convergence</div>
+                        <div style="width: 100%; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; margin-top: 0.5rem; overflow: hidden;">
+                            <div style="width: 100%; height: 100%; background: var(--gradient-orange); border-radius: 4px;"></div>
+                        </div>
+                        <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.25rem;">‖d_k‖ = 4.7e-7 < ε</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Footer -->
+        <footer class="footer">
+            <p>NYK-ADMS: Distributionally Robust Rolling-Horizon Stochastic Mixed-Integer Program with CVaR Tail-Risk Budget</p>
+            <div class="tech-stack">
+                <div class="tech-item">
+                    <span>🔧</span>
+                    <span>Proximal Bundle Method</span>
+                </div>
+                <div class="tech-item">
+                    <span>📐</span>
+                    <span>Lagrangian Relaxation</span>
+                </div>
+                <div class="tech-item">
+                    <span>🛡️</span>
+                    <span>Moment-Based DRO</span>
+                </div>
+                <div class="tech-item">
+                    <span>📊</span>
+                    <span>CVaR @ α=0.95</span>
+                </div>
+            </div>
+            <p style="margin-top: 1rem;">Team XXXXX | 2026 MCM/ICM Problem D</p>
+        </footer>
+    </div>
+    
+    <script>
+        // 10-Year Trajectory Chart
+        const trajectoryCtx = document.getElementById('trajectoryChart').getContext('2d');
+        new Chart(trajectoryCtx, {
+            type: 'line',
+            data: {
+                labels: ['2026', '2027', '2028', '2029', '2030', '2031', '2032', '2033', '2034', '2035', '2036'],
+                datasets: [{
+                    label: 'NYK-ADMS',
+                    data: [3.2, 3.38, 3.56, 3.78, 4.02, 4.21, 4.38, 4.52, 4.65, 4.74, 4.82],
+                    borderColor: '#F58426',
+                    backgroundColor: 'rgba(245, 132, 38, 0.1)',
+                    fill: true,
+                    tension: 0.4,
+                    borderWidth: 3
+                }, {
+                    label: 'Greedy-Win (B1)',
+                    data: [3.2, 3.42, 3.48, 3.52, 3.58, 3.62, 3.68, 3.74, 3.82, 3.88, 3.91],
+                    borderColor: '#f85149',
+                    borderDash: [5, 5],
+                    fill: false,
+                    tension: 0.4,
+                    borderWidth: 2
+                }, {
+                    label: 'Profit-First (B2)',
+                    data: [3.2, 3.35, 3.52, 3.68, 3.82, 3.92, 4.0, 4.06, 4.1, 4.13, 4.15],
+                    borderColor: '#3fb950',
+                    borderDash: [5, 5],
+                    fill: false,
+                    tension: 0.4,
+                    borderWidth: 2
+                }, {
+                    label: 'Deterministic (B3)',
+                    data: [3.2, 3.36, 3.54, 3.72, 3.88, 4.02, 4.14, 4.24, 4.32, 4.36, 4.38],
+                    borderColor: '#8b949e',
+                    borderDash: [5, 5],
+                    fill: false,
+                    tension: 0.4,
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: { color: '#f0f6fc', usePointStyle: true }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { color: 'rgba(255,255,255,0.1)' },
+                        ticks: { color: '#8b949e' }
+                    },
+                    y: {
+                        grid: { color: 'rgba(255,255,255,0.1)' },
+                        ticks: { 
+                            color: '#8b949e',
+                            callback: function(value) { return '$' + value + 'B'; }
+                        },
+                        title: {
+                            display: true,
+                            text: 'Franchise Value (Billions)',
+                            color: '#8b949e'
+                        }
+                    }
+                }
+            }
+        });
+        
+        // Trade-off Chart
+        const tradeoffCtx = document.getElementById('tradeoffChart').getContext('2d');
+        new Chart(tradeoffCtx, {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Pareto Frontier',
+                    data: [
+                        {x: 0.35, y: 98.7}, {x: 0.42, y: 95.2}, {x: 0.48, y: 91.8},
+                        {x: 0.55, y: 89.4}, {x: 0.62, y: 85.1}, {x: 0.68, y: 78.6},
+                        {x: 0.72, y: 72.4}, {x: 0.78, y: 65.8}, {x: 0.82, y: 58.2}
+                    ],
+                    borderColor: '#006BB6',
+                    backgroundColor: 'rgba(0, 107, 182, 0.3)',
+                    showLine: true,
+                    tension: 0.4,
+                    borderWidth: 2,
+                    pointRadius: 4
+                }, {
+                    label: 'Optimal w* = 0.42',
+                    data: [{x: 0.724, y: 89.4}],
+                    backgroundColor: '#F58426',
+                    pointRadius: 12,
+                    pointStyle: 'star'
+                }, {
+                    label: 'S_min Floor (0.48)',
+                    data: [
+                        {x: 0.48, y: 40}, {x: 0.48, y: 100}
+                    ],
+                    borderColor: '#f85149',
+                    borderDash: [10, 5],
+                    showLine: true,
+                    borderWidth: 2,
+                    pointRadius: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: { color: '#f0f6fc', usePointStyle: true }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { color: 'rgba(255,255,255,0.1)' },
+                        ticks: { color: '#8b949e' },
+                        title: {
+                            display: true,
+                            text: 'Performance (E[Perf])',
+                            color: '#8b949e'
+                        }
+                    },
+                    y: {
+                        grid: { color: 'rgba(255,255,255,0.1)' },
+                        ticks: { 
+                            color: '#8b949e',
+                            callback: function(value) { return '$' + value + 'M'; }
+                        },
+                        title: {
+                            display: true,
+                            text: 'Profit (E[Profit])',
+                            color: '#8b949e'
+                        }
+                    }
+                }
+            }
+        });
+        
+        // Revenue Breakdown Chart
+        const revenueCtx = document.getElementById('revenueChart').getContext('2d');
+        new Chart(revenueCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['TV Rights', 'Gate Revenue', 'Merchandise', 'Sponsorship', 'Star Revenue', 'Other'],
+                datasets: [{
+                    data: [142.5, 98.3, 45.2, 38.6, 28.4, 12.8],
+                    backgroundColor: [
+                        '#006BB6',
+                        '#F58426',
+                        '#3fb950',
+                        '#9f7aea',
+                        '#f85149',
+                        '#8b949e'
+                    ],
+                    borderColor: '#1c2128',
+                    borderWidth: 3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: { 
+                            color: '#f0f6fc',
+                            padding: 15,
+                            usePointStyle: true
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return context.label + ': $' + context.raw + 'M';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>

@@ -20,7 +20,8 @@ import numpy as np
 from src.core.state import State, PlayerState, ChemistryState, FinancialState, MarketState
 from src.core.types import Decision
 
-
+# @formula: Eq.5 - Cash Balance Update
+# @var: Cash_{t+1} (float) - 下一期现金余额
 def update_cash(
     current_cash: float,
     revenue: float,
@@ -45,7 +46,8 @@ def update_cash(
     """
     return current_cash + revenue - cost + borrowing - repayment
 
-
+# @formula: Eq.6 - Debt Balance Update
+# @var: Debt_{t+1} (float) - 下一期债务余额
 def update_debt(
     current_debt: float,
     borrowing: float = 0.0,
@@ -73,7 +75,8 @@ def update_debt(
     
     return current_debt * (1 + monthly_rate) + borrowing - repayment
 
-
+# @formula: Eq.7 - Roster Stability Days
+# @var: DaysStable_{t+1} (int) - 下一期稳定天数
 def update_days_stable(
     current_days: int,
     roster_changed: bool,
@@ -97,7 +100,8 @@ def update_days_stable(
         return 0
     return current_days + delta_t_days
 
-
+# @formula: Eq.8 - Win/Loss Streak Update
+# @var: Streak_{t+1} (int) - 下一期连胜/连败值
 def update_streak(
     current_streak: int,
     games_won: int,
@@ -139,7 +143,8 @@ def update_streak(
             return int(np.sign(current_streak) * (abs(current_streak) - 1))
         return 0
 
-
+# @formula: Eq.9 - PPS Transition
+# @var: PPS_{i,t+1} (float) - 球员绩效分更新值
 def update_pps(
     player: PlayerState,
     delta_pps: float = 0.0,
@@ -172,7 +177,8 @@ def update_pps(
     
     return float(np.clip(new_pps, 0.0, 100.0))
 
-
+# @formula: Eq.10 - Potential Transition
+# @var: Pot_{i,t+1} (float) - 球员潜力更新值
 def update_potential(
     player: PlayerState,
     pps_next: float,
@@ -222,7 +228,8 @@ def update_potential(
     
     return float(np.clip(new_pot, 0.0, 150.0))
 
-
+# @formula: Eq.11 - Durability Transition
+# @var: Dur_{i,t+1} (float) - 球员耐久度更新值
 def update_durability(
     player: PlayerState,
     injury_event: bool = False,
@@ -266,7 +273,8 @@ def update_durability(
     
     return float(np.clip(new_dur, 0.0, 100.0))
 
-
+# @formula: Eq.12 - Contract Term Transition
+# @var: Rem_{i,t+1} (int) - 剩余合同月数
 def update_remaining(
     player: PlayerState,
     months_passed: int = 1,
@@ -291,7 +299,8 @@ def update_remaining(
     
     return max(0, int(np.floor(new_remaining)))
 
-
+# @formula: Policy - Salary Cap Projection
+# @var: Cap_{t+1} (float) - 下一期工资帽
 def update_salary_cap(
     current_cap: float,
     growth_rate: float = 0.05,

@@ -29,7 +29,8 @@ from src.core.types import Decision, TicketingDecision, MerchDecision, VenueDeci
 from src.models.performance import compute_saturation
 from src.models.functions import f_demand, get_function
 
-
+# @formula: Eq.20 - Macro Multiplier
+# @var: M_{macro,t} (float) - 宏观经济乘数
 def compute_macro_multiplier(
     disp_income_ny: float,
     baseline_di: float,
@@ -76,7 +77,8 @@ def compute_macro_multiplier(
     # 合理性检查
     return float(np.clip(m_macro, 0.1, 2.0))
 
-
+# @formula: Eq.21 - Star Power Revenue
+# @var: R_{star,t} (float) - 明星收入
 def compute_star_revenue(
     roster: Dict[str, PlayerState],
     *,
@@ -120,7 +122,8 @@ def compute_star_revenue(
     # 转换为月度
     return r_star_annual / 12
 
-
+# @formula: Eq.23 - Gate Revenue
+# @var: Gate_t (float) - 门票收入
 def compute_gate_revenue(
     ticketing: TicketingDecision,
     market_saturation: float,
@@ -163,7 +166,8 @@ def compute_gate_revenue(
     
     return base_gate * demand_factor * win_effect / 12
 
-
+# @formula: Eq.24 - Merchandise Revenue
+# @var: Merc_t (float) - 商品/赞助收入
 def compute_merch_revenue(
     merch: MerchDecision,
     market_saturation: float,
@@ -200,7 +204,8 @@ def compute_merch_revenue(
     
     return base_merch * demand_factor * brand_effect / 12
 
-
+# @formula: Ext - Sponsor Revenue (非论文扩展)
+# @var: Sponsor_t (float) - 赞助收入扩展项
 def compute_sponsor_revenue(
     merch: MerchDecision,
     tv_revenue: float,
@@ -229,7 +234,8 @@ def compute_sponsor_revenue(
     
     return merch.n_spon * base_sponsor * win_effect * stream_effect / 12
 
-
+# @formula: Ext - Venue Revenue (非论文扩展)
+# @var: Venue_t (float) - 场馆收入扩展项
 def compute_venue_revenue(
     venue: VenueDecision,
     market_saturation: float,
@@ -256,7 +262,8 @@ def compute_venue_revenue(
     
     return (ad_revenue + food_revenue) / 12
 
-
+# @formula: Eq.25 - Total Revenue
+# @var: Rev_t (float) - 月度总收入
 def compute_total_revenue(
     state: State,
     decision: Decision,
@@ -341,7 +348,8 @@ def compute_total_revenue(
     
     return modulated_revenue + r_star
 
-
+# @formula: Eq.26 - Salary Cost
+# @var: Cost_{sal,t} (float) - 月度薪资成本
 def compute_salary_cost(
     roster: Dict[str, PlayerState],
 ) -> float:
@@ -359,7 +367,8 @@ def compute_salary_cost(
     total_salary = sum(p.salary for p in roster.values())
     return total_salary / 12
 
-
+# @formula: Eq.27 - Operating Cost
+# @var: Cost_{ops,t} (float) - 月度运营成本
 def compute_operating_cost(
     venue: VenueDecision,
     roster_size: int,
@@ -386,7 +395,8 @@ def compute_operating_cost(
     
     return (maintenance + player_cost) / 12
 
-
+# @formula: Eq.26 - Luxury Tax Component
+# @var: Cost_{lux,t} (float) - 奢侈税费用
 def compute_luxury_tax(
     total_salary: float,
     luxury_threshold: float,
@@ -439,7 +449,8 @@ def compute_luxury_tax(
     
     return tax / 12  # 月度
 
-
+# @formula: Eq.26-28 - Total Cost Aggregation
+# @var: Cost_t (float) - 总成本
 def compute_total_cost(
     state: State,
     decision: Decision,
@@ -475,7 +486,8 @@ def compute_total_cost(
     
     return salary + dead_money + opex + luxury_tax + interest
 
-
+# @formula: Profit Definition - Revenue Minus Cost
+# @var: Profit_t (float) - 月度利润
 def compute_profit(
     state: State,
     decision: Decision,
@@ -499,7 +511,8 @@ def compute_profit(
     
     return revenue - cost
 
-
+# @formula: Eq.29 - Terminal Value (DCF)
+# @var: Val_{long,H} (float) - 终值
 def compute_terminal_value(
     final_state: State,
     *,
@@ -539,7 +552,8 @@ def compute_terminal_value(
     
     return terminal_value
 
-
+# @formula: Eq.29 - Terminal Value via NPV
+# @var: Val_{long,H} (float) - 阵容终期净现值
 def compute_terminal_value_npv(
     roster: Dict[str, PlayerState],
     *,
@@ -588,7 +602,8 @@ def compute_terminal_value_npv(
     
     return total_npv
 
-
+# @formula: Eq.29 - Terminal Value via NPV (bounded horizon)
+# @var: Val_{long,H} (float) - 有限预测窗口终值
 def compute_terminal_value_npv(
     roster: Dict[str, PlayerState],
     *,

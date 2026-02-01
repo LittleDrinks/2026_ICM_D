@@ -1,0 +1,189 @@
+{
+  "generated_at": "2026-02-01T19:41:20.195248",
+  "solver_status": "OPTIMAL",
+  "objective_value": -10.09888888888889,
+  "decisions": {
+    "y_star": 0.0,
+    "r_rookie": 0.2,
+    "n_st": 2,
+    "n_pick_keep": 2,
+    "n_pick_up": 1,
+    "y_ext": 0,
+    "n_min": 0,
+    "r_bonus": 0.1,
+    "acquisition": {
+      "y_star": 0.0,
+      "r_rookie": 0.2,
+      "target_positions": []
+    },
+    "trade": {
+      "n_st": 2,
+      "n_pick_keep": 2,
+      "n_pick_up": 1
+    },
+    "contract": {
+      "y_ext": 0,
+      "n_min": 0,
+      "r_bonus": 0.1,
+      "n_waive": 0,
+      "extension_targets": []
+    }
+  },
+  "player_rankings": [
+    {
+      "player_id": "P15",
+      "name": "Camp Invite",
+      "position": "PF",
+      "pps": 48.0,
+      "expected_minutes": 4.0,
+      "salary_m": 0.8,
+      "value_score": 60.0
+    },
+    {
+      "player_id": "P14",
+      "name": "Two-way SG",
+      "position": "SG",
+      "pps": 50.0,
+      "expected_minutes": 6.0,
+      "salary_m": 0.9,
+      "value_score": 55.55555555555556
+    },
+    {
+      "player_id": "P13",
+      "name": "Two-way C",
+      "position": "C",
+      "pps": 52.0,
+      "expected_minutes": 8.0,
+      "salary_m": 1.0,
+      "value_score": 52.0
+    },
+    {
+      "player_id": "P12",
+      "name": "Rookie SF",
+      "position": "SF",
+      "pps": 55.0,
+      "expected_minutes": 10.0,
+      "salary_m": 1.2,
+      "value_score": 45.833333333333336
+    },
+    {
+      "player_id": "P11",
+      "name": "Rookie PG",
+      "position": "PG",
+      "pps": 58.0,
+      "expected_minutes": 12.0,
+      "salary_m": 1.5,
+      "value_score": 38.666666666666664
+    },
+    {
+      "player_id": "P10",
+      "name": "Young Guard",
+      "position": "SG",
+      "pps": 62.0,
+      "expected_minutes": 14.0,
+      "salary_m": 2.0,
+      "value_score": 31.0
+    },
+    {
+      "player_id": "P09",
+      "name": "Energy Big",
+      "position": "PF",
+      "pps": 65.0,
+      "expected_minutes": 16.0,
+      "salary_m": 3.0,
+      "value_score": 21.666666666666668
+    },
+    {
+      "player_id": "P08",
+      "name": "3D Wing",
+      "position": "SF",
+      "pps": 68.0,
+      "expected_minutes": 18.0,
+      "salary_m": 5.0,
+      "value_score": 13.6
+    },
+    {
+      "player_id": "P07",
+      "name": "Backup C",
+      "position": "C",
+      "pps": 70.0,
+      "expected_minutes": 20.0,
+      "salary_m": 6.0,
+      "value_score": 11.666666666666666
+    },
+    {
+      "player_id": "P06",
+      "name": "Backup PG",
+      "position": "PG",
+      "pps": 72.0,
+      "expected_minutes": 22.0,
+      "salary_m": 8.0,
+      "value_score": 9.0
+    },
+    {
+      "player_id": "P05",
+      "name": "Power Forward",
+      "position": "PF",
+      "pps": 76.0,
+      "expected_minutes": 26.0,
+      "salary_m": 12.0,
+      "value_score": 6.333333333333333
+    },
+    {
+      "player_id": "P04",
+      "name": "Combo Guard",
+      "position": "SG",
+      "pps": 78.0,
+      "expected_minutes": 28.0,
+      "salary_m": 15.0,
+      "value_score": 5.2
+    },
+    {
+      "player_id": "P03",
+      "name": "Wing Forward",
+      "position": "SF",
+      "pps": 82.0,
+      "expected_minutes": 32.0,
+      "salary_m": 22.0,
+      "value_score": 3.727272727272727
+    },
+    {
+      "player_id": "P02",
+      "name": "Center Big",
+      "position": "C",
+      "pps": 85.0,
+      "expected_minutes": 34.0,
+      "salary_m": 28.0,
+      "value_score": 3.0357142857142856
+    },
+    {
+      "player_id": "P01",
+      "name": "Star Guard",
+      "position": "PG",
+      "pps": 88.0,
+      "expected_minutes": 36.0,
+      "salary_m": 32.0,
+      "value_score": 2.75
+    }
+  ],
+  "roster_changes": {
+    "trades_out": [],
+    "trades_in": [],
+    "extensions": [],
+    "waives": [],
+    "signings": []
+  },
+  "financial_impact": {
+    "profit_delta": -10.476666666666668,
+    "cap_usage": 0.937669376693767,
+    "luxury_tax_risk": 0,
+    "dead_money": 0.0,
+    "total_salary": 138.4
+  },
+  "competitiveness_impact": {
+    "wins_delta": 0.7555555555555553,
+    "s_sat_delta": 0.0,
+    "team_strength_delta": 0.07555555555555553,
+    "chemistry_impact": -0.1
+  }
+}

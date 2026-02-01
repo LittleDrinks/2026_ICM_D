@@ -5,13 +5,17 @@
 
 本模块确保论文 Table A1 中定义的所有 60+ 必需输入参数
 都有对应的数据加载接口 (User Story 8)。
+
+T006: 连接获取输入基础路径和演示选择
 """
 
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Union, Any
 import yaml
 import json
 import logging
+import csv
 
 from src.core.params import InputParameters, FixedParameters, ConfigurableParameters, InitialStateParameters
 from src.core.state import State, PlayerState, ChemistryState, FinancialState, MarketState, UncertaintyEstimates
@@ -19,6 +23,328 @@ from src.core.types import Position, ContractType
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# T006: 获取策略输入数据类
+# ============================================================================
+
+@dataclass
+class RosterPlayer:
+    """阵容球员 (T006)"""
+    player_id: str
+    name: str
+    position: str
+    age: int
+    pps: float
+    O: float = 0.0
+    I: float = 0.0
+    P: float = 0.0
+    D: float = 0.0
+    R: float = 0.0
+    A: float = 0.0
+    B: float = 0.0
+    durability: float = 80.0
+    salary_m: float = 0.0
+    expected_minutes: float = 20.0
+    remaining_years: int = 2
+    
+    @classmethod
+    def from_csv_row(cls, row: Dict[str, str]) -> 'RosterPlayer':
+        """从 CSV 行构建"""
+        return cls(
+            player_id=row['player_id'],
+            name=row['name'],
+            position=row['position'],
+            age=int(row['age']),
+            pps=float(row['pps']),
+            O=float(row.get('O', 0)),
+            I=float(row.get('I', 0)),
+            P=float(row.get('P', 0)),
+            D=float(row.get('D', 0)),
+            R=float(row.get('R', 0)),
+            A=float(row.get('A', 0)),
+            B=float(row.get('B', 0)),
+            durability=float(row.get('durability', 80)),
+            salary_m=float(row['salary_m']),
+            expected_minutes=float(row.get('expected_minutes', 20)),
+            remaining_years=int(row.get('remaining_years', 2)),
+        )
+    
+    def to_player_state(self) -> PlayerState:
+        """转换为 PlayerState"""
+        return PlayerState(
+            player_id=self.player_id,
+            name=self.name,
+            position=Position[self.position],
+            age=self.age,
+            experience=max(0, self.age - 19),
+            pps=self.pps / 100.0,  # 归一化到 0-1
+            potential=max(0.5, 1.2 - (self.age - 22) * 0.02),
+            durability=self.durability,
+            salary=self.salary_m,
+            remaining_years=self.remaining_years,
+            contract_type=ContractType.STANDARD,
+        )
+
+
+@dataclass
+class FinanceData:
+    """财务数据 (T006)"""
+    gate_base: float = 80.0
+    merch_base: float = 30.0
+    sponsor_per: float = 3.0
+    tv_base: float = 100.0
+    fixed_ops: float = 50.0
+    staff_base: float = 10.0
+    initial_cash: float = 50.0
+    initial_debt: float = 100.0
+    wacc: float = 0.08
+    growth_rate: float = 0.03
+    
+    @classmethod
+    def from_csv(cls, filepath: Union[str, Path]) -> 'FinanceData':
+        """从 CSV 加载"""
+        data = {}
+        with open(filepath, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                key = row['item']
+                data[key] = float(row['base_value'])
+        
+        return cls(
+            gate_base=data.get('gate_base', 80.0),
+            merch_base=data.get('merch_base', 30.0),
+            sponsor_per=data.get('sponsor_per', 3.0),
+            tv_base=data.get('tv_base', 100.0),
+            fixed_ops=data.get('fixed_ops', 50.0),
+            staff_base=data.get('staff_base', 10.0),
+            initial_cash=data.get('initial_cash', 50.0),
+            initial_debt=data.get('initial_debt', 100.0),
+            wacc=data.get('wacc', 0.08),
+            growth_rate=data.get('growth_rate', 0.03),
+        )
+
+
+@dataclass
+class VenueData:
+    """场馆数据 (T006)"""
+    venue_name: str = "Madison Square Garden"
+    capacity: int = 19812
+    base_ticket_price: float = 150.0
+    premium_seats: int = 4500
+    ad_slots: int = 45
+    food_revenue_per_game_m: float = 0.8
+    maintenance_cost_m: float = 2.5
+    
+    @classmethod
+    def from_csv(cls, filepath: Union[str, Path]) -> 'VenueData':
+        """从 CSV 加载"""
+        with open(filepath, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            row = next(reader)  # 只读取第一行
+        
+        return cls(
+            venue_name=row['venue_name'],
+            capacity=int(row['capacity']),
+            base_ticket_price=float(row['base_ticket_price']),
+            premium_seats=int(row.get('premium_seats', 4500)),
+            ad_slots=int(row.get('ad_slots', 45)),
+            food_revenue_per_game_m=float(row.get('food_revenue_per_game_m', 0.8)),
+            maintenance_cost_m=float(row.get('maintenance_cost_m', 2.5)),
+        )
+
+
+@dataclass
+class CoachData:
+    """教练数据 (T006)"""
+    coach_id: str = "C01"
+    name: str = "Head Coach"
+    score: float = 1.0
+    specialty: str = "balanced"
+    years_experience: int = 10
+    win_rate_career: float = 0.5
+    
+    @classmethod
+    def from_csv(cls, filepath: Union[str, Path]) -> 'CoachData':
+        """从 CSV 加载"""
+        with open(filepath, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            row = next(reader)  # 只读取第一行（主教练）
+        
+        return cls(
+            coach_id=row['coach_id'],
+            name=row['name'],
+            score=float(row['score']),
+            specialty=row.get('specialty', 'balanced'),
+            years_experience=int(row.get('years_experience', 10)),
+            win_rate_career=float(row.get('win_rate_career', 0.5)),
+        )
+
+
+@dataclass
+class MacroData:
+    """宏观经济数据 (T006)"""
+    monthly_data: List[Dict[str, float]] = field(default_factory=list)
+    
+    @classmethod
+    def from_csv(cls, filepath: Union[str, Path]) -> 'MacroData':
+        """从 CSV 加载"""
+        data = []
+        with open(filepath, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                data.append({
+                    'month': int(row['month']),
+                    'disp_income': float(row['disp_income']),
+                    'unemployment': float(row['unemployment']),
+                    'alt_sports_attn': float(row.get('alt_sports_attn', 0.1)),
+                    'tv_revenue_m': float(row.get('tv_revenue_m', 8.5)),
+                })
+        return cls(monthly_data=data)
+    
+    def get_month(self, month: int) -> Dict[str, float]:
+        """获取指定月份的数据"""
+        for m in self.monthly_data:
+            if m['month'] == month:
+                return m
+        return self.monthly_data[0] if self.monthly_data else {}
+
+
+@dataclass
+class SalaryCapData:
+    """工资帽数据 (T006)"""
+    seasons: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    
+    @classmethod
+    def from_csv(cls, filepath: Union[str, Path]) -> 'SalaryCapData':
+        """从 CSV 加载"""
+        data = {}
+        with open(filepath, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                season = row['season']
+                data[season] = {
+                    'salary_cap_m': float(row['salary_cap_m']),
+                    'luxury_tax_m': float(row['luxury_tax_m']),
+                    'apron_1_m': float(row.get('apron_1_m', 0)),
+                    'apron_2_m': float(row.get('apron_2_m', 0)),
+                    'min_salary_m': float(row.get('min_salary_m', 1.0)),
+                    'mle_m': float(row.get('mle_m', 10.0)),
+                }
+        return cls(seasons=data)
+    
+    def get_season(self, season: str) -> Dict[str, float]:
+        """获取指定赛季的工资帽数据"""
+        return self.seasons.get(season, {})
+
+
+@dataclass
+class AcquisitionInputs:
+    """
+    获取策略引擎输入 (T006)
+    
+    包含运行获取策略决策引擎所需的所有输入数据。
+    """
+    roster: List[RosterPlayer]
+    finance: FinanceData
+    venue: VenueData
+    coach: CoachData
+    macro: MacroData
+    salary_cap: SalaryCapData
+    w_star: float = 0.5  # 利润-绩效权衡参数
+    target_season: str = "2026-27"
+    
+    @property
+    def roster_dict(self) -> Dict[str, PlayerState]:
+        """转换阵容为 PlayerState 字典"""
+        return {p.player_id: p.to_player_state() for p in self.roster}
+    
+    @property
+    def total_salary(self) -> float:
+        """总薪资"""
+        return sum(p.salary_m for p in self.roster)
+    
+    @property
+    def current_cap(self) -> float:
+        """当前赛季工资帽"""
+        cap_data = self.salary_cap.get_season(self.target_season)
+        return cap_data.get('salary_cap_m', 140.0)
+    
+    @property
+    def cap_space(self) -> float:
+        """工资帽空间"""
+        return self.current_cap - self.total_salary
+
+
+def load_acquisition_inputs(
+    data_dir: Union[str, Path],
+    w_override: Optional[float] = None,
+    target_season: str = "2026-27",
+) -> AcquisitionInputs:
+    """
+    加载获取策略输入 (T006)
+    
+    Args:
+        data_dir: 数据目录（包含 roster.csv, finance.csv 等）
+        w_override: 覆盖 w* 权重
+        target_season: 目标赛季
+        
+    Returns:
+        AcquisitionInputs: 加载的输入数据
+        
+    Raises:
+        FileNotFoundError: 如果必需文件不存在
+        ValueError: 如果数据验证失败
+    """
+    from src.utils.validation import validate_data_directory, format_validation_errors
+    
+    dir_path = Path(data_dir)
+    
+    # 验证数据目录
+    valid, errors = validate_data_directory(str(dir_path))
+    if not valid:
+        error_msg = format_validation_errors(errors)
+        raise ValueError(f"数据目录验证失败:\n{error_msg}")
+    
+    # 加载阵容
+    roster = []
+    roster_path = dir_path / "roster.csv"
+    with open(roster_path, 'r', encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            roster.append(RosterPlayer.from_csv_row(row))
+    
+    # 加载财务数据
+    finance = FinanceData.from_csv(dir_path / "finance.csv")
+    
+    # 加载场馆数据
+    venue = VenueData.from_csv(dir_path / "venue.csv")
+    
+    # 加载教练数据
+    coach = CoachData.from_csv(dir_path / "coach.csv")
+    
+    # 加载宏观数据
+    macro = MacroData.from_csv(dir_path / "macro.csv")
+    
+    # 加载工资帽数据
+    salary_cap = SalaryCapData.from_csv(dir_path / "salary_cap.csv")
+    
+    # 确定 w*
+    w_star = w_override if w_override is not None else 0.5
+    
+    logger.info(f"已加载获取策略输入: {len(roster)} 名球员, w*={w_star}")
+    
+    return AcquisitionInputs(
+        roster=roster,
+        finance=finance,
+        venue=venue,
+        coach=coach,
+        macro=macro,
+        salary_cap=salary_cap,
+        w_star=w_star,
+        target_season=target_season,
+    )
 
 # Table A1 必需参数列表 (User Story 8)
 TABLE_A1_FIXED_PARAMS = [

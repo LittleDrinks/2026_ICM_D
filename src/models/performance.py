@@ -19,7 +19,8 @@ import numpy as np
 from src.core.state import State, PlayerState, ChemistryState
 from src.core.types import Decision
 
-
+# @formula: Eq.13 - Player Performance Score (PPS)
+# @var: PPS_{i,t} (float) - 球员 i 在 t 期的表现得分
 def compute_pps(
     player: PlayerState,
     *,
@@ -89,7 +90,8 @@ def compute_pps(
     # 限制范围 [0, 100]
     return float(np.clip(pps, 0.0, 100.0))
 
-
+# @formula: Eq.14 - Potential Projection
+# @var: Pot_{i,t} (float) - 球员 i 在 t 期的潜力值
 def compute_potential(
     pps: float,
     *,
@@ -139,7 +141,8 @@ def compute_potential(
     # 限制最终范围 [0, 150]（允许超过 100 因为成长潜力）
     return float(np.clip(pot, 0.0, 150.0))
 
-
+# @formula: Eq.15 - Raw Team Strength
+# @var: TS_{raw,t} (float) - 第 t 期原始球队实力
 def compute_ts_raw(
     roster: Dict[str, PlayerState],
     expected_minutes: Optional[Dict[str, float]] = None,
@@ -191,7 +194,8 @@ def compute_ts_raw(
     
     return ts_raw
 
-
+# @formula: Eq.16 - Chemistry Multiplier
+# @var: C_{chem,t} (float) - 第 t 期化学反应系数
 def compute_chemistry(
     chemistry: ChemistryState,
     *,
@@ -231,7 +235,8 @@ def compute_chemistry(
     # 返回结果（不做硬限制，让模型自然调节）
     return float(c_chem)
 
-
+# @formula: Eq.17 - DRO Injury Multiplier
+# @var: I_{inj,t}^{DRO} (float) - 第 t 期鲁棒伤病乘数
 def compute_injury_dro(
     roster: Dict[str, PlayerState],
     scenario_injury_rates: Optional[Dict[str, float]] = None,
@@ -303,7 +308,8 @@ def compute_injury_dro(
     # g(L) = exp(-kappa * L)
     return float(np.exp(-kappa * total_loss))
 
-
+# @formula: Eq.18-19 - Staff Effect Adjustment
+# @var: E_{effect,t} (float) - 第 t 期教练组效应乘数
 def compute_staff_effect(
     *,
     coach_score: float = 1.0,
@@ -344,7 +350,8 @@ def compute_staff_effect(
     
     return float(e_effect)
 
-
+# @formula: Eq.19 - Adjusted Team Strength
+# @var: TS_{adj,t} (float) - 第 t 期调整后球队实力
 def compute_ts_adj(
     ts_raw: float,
     chemistry: float,
@@ -367,7 +374,8 @@ def compute_ts_adj(
     """
     return ts_raw * chemistry * injury_dro * staff_effect
 
-
+# @formula: Eq.3 - Wins Projection
+# @var: Wins_t (float) - 第 t 期预期胜场
 def wins_from_strength(
     ts_adj: float,
     *,
@@ -392,7 +400,8 @@ def wins_from_strength(
     wins = a0 + a1 * ts_adj
     return float(np.clip(wins, 0, games_per_season))
 
-
+# @formula: Eq.22 - Market Saturation
+# @var: S_{sat}(Wins_t) (float) - 市场饱和度
 def compute_saturation(
     wins: float,
     *,
@@ -425,7 +434,8 @@ def compute_saturation(
     s_sat = K / (1 + np.exp(-r * (wins - W_0)))
     return float(s_sat)
 
-
+# @formula: Eq.2 - Competitiveness Floor
+# @var: S_{sat}(Wins_t) (float) - 竞争力饱和度检查值
 def compute_competitiveness(
     wins: float,
     *,

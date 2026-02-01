@@ -159,10 +159,10 @@ python -m src.baselines.run_comparison
 
 ```bash
 # 运行完整演示
-python run_demo.py
+python run_engine.py --months 12
 
 # 运行主程序
-python main.py
+python run_engine.py
 ```
 
 ---

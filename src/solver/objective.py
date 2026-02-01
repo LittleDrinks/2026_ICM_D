@@ -94,7 +94,8 @@ class SolverResult:
             "worst_case_profit": self.worst_case_profit,
         }
 
-
+# @formula: Profit Definition - Revenue Minus Cost
+# @var: Profit_t^{\omega} (float) - 场景利润
 def compute_scenario_profit(
     state: State,
     decision: Decision,
@@ -180,7 +181,8 @@ def compute_scenario_objectives(
     
     return profits
 
-
+# @formula: Eq.19 & Eq.30 - Performance Contribution
+# @var: Perf_t^{\omega} (float) - 场景绩效
 def compute_scenario_perf(
     state: State,
     decision: Decision,
@@ -225,47 +227,56 @@ def compute_scenario_perf(
     
     return float(perf)
 
-
+# @formula: Eq.30 - Discounted Objective Aggregation
+# @var: J (float) - 累积目标值
 def compute_cumulative_objective(
     profit_sequence: List[float],
-    cvar_sequence: List[float],
+    perf_sequence: List[float],
     w: float,
     gamma: float = 0.95,
     terminal_value: float = 0.0,
+    perf_scale: float = 100.0,
 ) -> float:
     """
     计算多期累积目标函数 (FR-A03, Eq. 30)
     
     LaTeX notation:
-      J = Σ_{t=0}^{H-1} γ^t (w·E[Profit_t] + (1-w)·CVaR_t) + γ^H · Val_{long,H}
+      J = Σ_{t=0}^{H-1} γ^t (w·E[Profit_t] + (1-w)·Perf_t) + γ^H · Val_{long,H}
     
     其中:
       - γ: 折现因子 (月度)
-      - w: 利润-风险权衡参数 [0, 1]
-      - Profit_t: 第 t 期利润
-      - CVaR_t: 第 t 期 CVaR
+      - w: 利润-绩效权衡参数 [0, 1]
+      - Profit_t: 第 t 期利润 ($M)
+      - Perf_t: 第 t 期绩效 [0, 1]
       - Val_{long,H}: 终端价值
     
+    修正说明 (2026-02-01):
+      原函数错误使用 CVaR 作为第二目标项。
+      修正为 Perf (绩效)，符合论文 Eq. 30 的"赚钱与赢球"权衡。
+      CVaR 是约束条件 (Eq. 32)，不应出现在目标函数中。
+    
     Args:
-        profit_sequence: 各期利润列表 [T]
-        cvar_sequence: 各期 CVaR 列表 [T]
-        w: 利润-风险权重
+        profit_sequence: 各期利润列表 [T] ($M)
+        perf_sequence: 各期绩效列表 [T] [0, 1]
+        w: 利润-绩效权重
         gamma: 月度折现因子
         terminal_value: 终端价值 Val_{long,H}
+        perf_scale: 绩效缩放因子 ($M equivalent)
         
     Returns:
         J: 累积目标函数值
     """
-    if len(profit_sequence) != len(cvar_sequence):
-        raise ValueError("Profit and CVaR sequences must have same length")
+    if len(profit_sequence) != len(perf_sequence):
+        raise ValueError("Profit and Perf sequences must have same length")
     
     H = len(profit_sequence)
     cumulative = 0.0
     
-    # Eq. 30: Σ γ^t (w·E[Profit_t] + (1-w)·CVaR_t)
+    # Eq. 30: Σ γ^t (w·E[Profit_t] + (1-w)·Perf_t)
     for t in range(H):
         discount_factor = gamma ** t
-        weighted_value = w * profit_sequence[t] + (1 - w) * cvar_sequence[t]
+        # perf_scale 将 Perf [0,1] 映射到与 Profit ($M) 同量级
+        weighted_value = w * profit_sequence[t] + (1 - w) * (perf_sequence[t] * perf_scale)
         cumulative += discount_factor * weighted_value
     
     # 终端价值项: γ^H · Val_{long,H}
@@ -276,7 +287,8 @@ def compute_cumulative_objective(
     
     return cumulative
 
-
+# @formula: Eq.1 & Eq.30 - DRO Objective Evaluation
+# @var: J^* (float) - 权衡目标值
 def compute_objective(
     state: State,
     decision: Decision,
@@ -503,7 +515,8 @@ except ImportError:
     CVXPY_AVAILABLE = False
     cp = None
 
-
+# @formula: Eq.1 - Outer DRO Objective (cvxpy)
+# @var: J(x) (cvxpy.Expression) - DRO 目标表达式
 def build_dro_objective_cvxpy(
     profit_scenarios: np.ndarray,
     w: float,
@@ -560,7 +573,8 @@ def build_dro_objective_cvxpy(
     
     return objective_expr, info
 
-
+# @formula: Eq.30 - Weighted Profit-Performance Objective
+# @var: J_w (cvxpy.Expression) - 权衡目标表达式
 def build_weighted_objective_cvxpy(
     profit_expr: 'cp.Expression',
     perf_expr: 'cp.Expression',
@@ -591,7 +605,8 @@ def build_weighted_objective_cvxpy(
     # 返回负值用于最小化求解
     return -objective
 
-
+# @formula: Eq.29 - Terminal Value Expression
+# @var: Val_{long,H} (cvxpy.Expression) - 终值表达式
 def build_terminal_value_expr(
     fcf_expr: 'cp.Expression',
     wacc: float = 0.10,

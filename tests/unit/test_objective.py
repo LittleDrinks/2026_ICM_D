@@ -16,27 +16,28 @@ from src.models.finance import compute_terminal_value_npv
 
 
 class TestComputeCumulativeObjective:
-    """测试多期累积目标函数 (FR-A03, Eq. 30)"""
+    """测试多期累积目标函数 (FR-A03, Eq. 30, T009)"""
     
     def test_single_period(self):
         """单期累积等于加权值"""
         profit_seq = [100.0]
-        cvar_seq = [80.0]
+        perf_seq = [0.8]  # 绩效值 [0, 1]
         w = 0.7
+        perf_scale = 100.0  # 使 0.8 -> 80.0
         
-        J = compute_cumulative_objective(profit_seq, cvar_seq, w, gamma=0.95)
-        expected = 0.7 * 100.0 + 0.3 * 80.0
+        J = compute_cumulative_objective(profit_seq, perf_seq, w, gamma=0.95, perf_scale=perf_scale)
+        expected = 0.7 * 100.0 + 0.3 * (0.8 * perf_scale)
         
         assert abs(J - expected) < 0.01
     
     def test_multi_period_discounting(self):
         """SC-002: 多期累积正确折现"""
         profit_seq = [100.0, 100.0, 100.0]
-        cvar_seq = [80.0, 80.0, 80.0]
+        perf_seq = [0.8, 0.8, 0.8]
         w = 1.0  # 只考虑利润
         gamma = 0.95
         
-        J = compute_cumulative_objective(profit_seq, cvar_seq, w, gamma)
+        J = compute_cumulative_objective(profit_seq, perf_seq, w, gamma)
         
         # 手动计算: 100 + 0.95*100 + 0.95^2*100
         expected = 100 + 0.95 * 100 + (0.95 ** 2) * 100
@@ -46,13 +47,13 @@ class TestComputeCumulativeObjective:
     def test_terminal_value_discounting(self):
         """SC-002: 终端价值正确折现"""
         profit_seq = [100.0] * 12  # 12 个月
-        cvar_seq = [80.0] * 12
+        perf_seq = [0.8] * 12
         w = 1.0
         gamma = 0.95
         terminal_value = 500.0
         
         J = compute_cumulative_objective(
-            profit_seq, cvar_seq, w, gamma, terminal_value
+            profit_seq, perf_seq, w, gamma, terminal_value
         )
         
         # 终端价值折现: γ^12 * 500
@@ -69,21 +70,67 @@ class TestComputeCumulativeObjective:
         """序列长度不匹配应抛出错误"""
         with pytest.raises(ValueError):
             compute_cumulative_objective(
-                [100, 100], [80.0], w=0.5
+                [100, 100], [0.8], w=0.5
             )
     
     def test_weight_bounds(self):
         """权重 w 影响利润和绩效的相对权重"""
         profit_seq = [100.0]
-        cvar_seq = [50.0]  # 使用相同量级以便比较
+        perf_seq = [0.5]  # 绩效 0.5
+        perf_scale = 100.0  # 缩放后 50.0
         
         # w=1 时只考虑利润
-        J_profit = compute_cumulative_objective(profit_seq, cvar_seq, w=1.0)
+        J_profit = compute_cumulative_objective(profit_seq, perf_seq, w=1.0, perf_scale=perf_scale)
         assert abs(J_profit - 100.0) < 0.01
         
-        # w=0 时只考虑 CVaR
-        J_cvar = compute_cumulative_objective(profit_seq, cvar_seq, w=0.0)
-        assert abs(J_cvar - 50.0) < 0.01
+        # w=0 时只考虑绩效 (缩放后)
+        J_perf = compute_cumulative_objective(profit_seq, perf_seq, w=0.0, perf_scale=perf_scale)
+        assert abs(J_perf - 50.0) < 0.01
+    
+    def test_discount_rate_sensitivity(self):
+        """T009: 折现率敏感度测试"""
+        profit_seq = [100.0] * 5
+        perf_seq = [0.8] * 5
+        w = 1.0
+        
+        # 高折现率（更低折现因子）
+        J_low_gamma = compute_cumulative_objective(profit_seq, perf_seq, w, gamma=0.90)
+        
+        # 低折现率（更高折现因子）
+        J_high_gamma = compute_cumulative_objective(profit_seq, perf_seq, w, gamma=0.99)
+        
+        # 更高 gamma 应产生更高累积值
+        assert J_high_gamma > J_low_gamma, f"Higher gamma should give higher J: {J_high_gamma} vs {J_low_gamma}"
+    
+    def test_discount_convergence(self):
+        """T009: 长期序列折现收敛"""
+        # 无限期等价公式: sum(gamma^t * profit) = profit / (1 - gamma)
+        profit = 100.0
+        gamma = 0.95
+        
+        # 使用足够长的序列接近无限和
+        long_seq = [profit] * 100
+        perf_seq = [0.8] * 100
+        w = 1.0
+        
+        J = compute_cumulative_objective(long_seq, perf_seq, w, gamma)
+        theoretical_infinite = profit / (1 - gamma)  # 2000
+        
+        # 100期应该接近理论极限（约 99.4%）
+        ratio = J / theoretical_infinite
+        assert ratio > 0.99, f"Long sequence should approach infinite sum: ratio={ratio:.4f}"
+    
+    def test_objective_monotonicity(self):
+        """T009: 目标函数单调性 - 更高利润更高目标"""
+        perf_seq = [0.8] * 5
+        w = 0.7
+        gamma = 0.95
+        
+        J_low = compute_cumulative_objective([50.0] * 5, perf_seq, w, gamma)
+        J_mid = compute_cumulative_objective([100.0] * 5, perf_seq, w, gamma)
+        J_high = compute_cumulative_objective([150.0] * 5, perf_seq, w, gamma)
+        
+        assert J_low < J_mid < J_high, "Higher profits should give higher objective"
 
 
 class TestComputeTerminalValueNPV:

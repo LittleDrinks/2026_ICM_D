@@ -22,7 +22,7 @@ from src.core.types import Decision
 
 
 class TestCVaRConstraints:
-    """测试 CVaR 约束 (Eq. 37-38)"""
+    """测试 CVaR 约束 (Eq. 37-38, T010)"""
     
     def test_cvar_main_constraint(self):
         """CVaR 主约束 (Eq. 37)"""
@@ -64,6 +64,50 @@ class TestCVaRConstraints:
         # CVaR 应该小于等于期望值
         expected = np.sum(profits * probs)
         assert cvar <= expected + 0.01
+    
+    def test_cvar_alpha_sensitivity(self):
+        """T010: CVaR alpha 参数敏感度"""
+        # 构建有尾部风险的分布
+        profits = np.array([100, 100, 100, 100, 100, 100, 100, 100, 100, -50])
+        probs = np.ones(10) / 10
+        
+        # 高 alpha = 更关注尾部风险
+        cvar_95, _ = cvar_value(profits, probs, alpha=0.95)
+        cvar_90, _ = cvar_value(profits, probs, alpha=0.90)
+        
+        # 更高 alpha 应该产生更低（更保守）的 CVaR
+        assert cvar_95 <= cvar_90, f"Higher alpha should give lower CVaR: {cvar_95} vs {cvar_90}"
+    
+    def test_cvar_is_coherent_risk_measure(self):
+        """T010: CVaR 满足一致风险测度性质 - 次可加性"""
+        probs = np.ones(5) / 5
+        alpha = 0.95
+        
+        # 两个独立风险
+        profits_a = np.array([100, 90, 80, 70, 60])
+        profits_b = np.array([110, 100, 90, 80, 70])
+        profits_combined = profits_a + profits_b
+        
+        cvar_a, _ = cvar_value(profits_a, probs, alpha)
+        cvar_b, _ = cvar_value(profits_b, probs, alpha)
+        cvar_combined, _ = cvar_value(profits_combined, probs, alpha)
+        
+        # 次可加性: CVaR(A+B) <= CVaR(A) + CVaR(B)
+        assert cvar_combined <= cvar_a + cvar_b + 0.01, "CVaR should be subadditive"
+    
+    def test_cvar_budget_threshold(self):
+        """T010: CVaR 预算阈值 (1-eta) 计算"""
+        profits = np.array([100, 100, 100, 100, 100])
+        probs = np.ones(5) / 5
+        alpha = 0.95
+        eta = 0.25  # Eq. 28: CVaR >= (1-eta) * E[Profit]
+        
+        cvar, _ = cvar_value(profits, probs, alpha)
+        expected_profit = np.sum(profits * probs)  # 100
+        threshold = (1 - eta) * expected_profit     # 75
+        
+        # 对于无风险分布，CVaR 应满足阈值
+        assert cvar >= threshold - 0.01, f"CVaR {cvar} should >= threshold {threshold}"
 
 
 class TestSalaryCapConstraint:

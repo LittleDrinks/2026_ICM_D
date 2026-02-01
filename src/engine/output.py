@@ -3,15 +3,267 @@
 
 论文章节: Section 7 (Output)
 Task: T004, T011 - 扩展输出诊断字段
+Task: T005 - 添加 StrategyReport 容器和 JSON 模式
 """
 
 from dataclasses import dataclass, field
-from typing import List, Tuple, Optional, Dict, Any
+from typing import List, Tuple, Optional, Dict, Any, Union
+from pathlib import Path
 import json
 from datetime import datetime
+import importlib
 
 from src.core.types import Decision
 from src.solver.objective import SolverResult
+
+
+# ============================================================================
+# T005: StrategyReport 容器和 JSON 模式
+# ============================================================================
+
+@dataclass
+class PlayerRanking:
+    """球员排名项 (T005)"""
+    player_id: str
+    name: str
+    position: str
+    pps: float
+    expected_minutes: float
+    salary_m: float
+    value_score: float  # pps / salary_m 的归一化值
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "player_id": self.player_id,
+            "name": self.name,
+            "position": self.position,
+            "pps": self.pps,
+            "expected_minutes": self.expected_minutes,
+            "salary_m": self.salary_m,
+            "value_score": self.value_score,
+        }
+
+
+@dataclass
+class RosterChange:
+    """阵容变更项 (T005)"""
+    change_type: str  # 'trade_out', 'trade_in', 'extension', 'waive', 'sign'
+    player_id: str
+    player_name: str
+    reason: str
+    financial_impact_m: float  # 财务影响 (正数=花费，负数=节省)
+    timestamp: int  # 发生时期
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "change_type": self.change_type,
+            "player_id": self.player_id,
+            "player_name": self.player_name,
+            "reason": self.reason,
+            "financial_impact_m": self.financial_impact_m,
+            "timestamp": self.timestamp,
+        }
+
+
+@dataclass
+class FinancialImpact:
+    """财务影响摘要 (T005)"""
+    profit_delta: float
+    cap_usage: float
+    luxury_tax_risk: float
+    dead_money: float
+    total_salary: float
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "profit_delta": self.profit_delta,
+            "cap_usage": self.cap_usage,
+            "luxury_tax_risk": self.luxury_tax_risk,
+            "dead_money": self.dead_money,
+            "total_salary": self.total_salary,
+        }
+
+
+@dataclass
+class CompetitivenessImpact:
+    """竞争力影响摘要 (T005)"""
+    wins_delta: float
+    s_sat_delta: float
+    team_strength_delta: float
+    chemistry_impact: float
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "wins_delta": self.wins_delta,
+            "s_sat_delta": self.s_sat_delta,
+            "team_strength_delta": self.team_strength_delta,
+            "chemistry_impact": self.chemistry_impact,
+        }
+
+# @var: StrategyReport (dataclass) - 获取策略输出容器
+@dataclass
+class StrategyReport:
+    """
+    策略报告容器 (T005)
+    
+    包含决策引擎输出的完整结果：
+    - 决策变量 (y_star, n_st, y_ext 等)
+    - 球员排名
+    - 阵容变更
+    - 财务影响
+    - 竞争力影响
+    """
+    decisions: Decision
+    player_rankings: List[PlayerRanking] = field(default_factory=list)
+    roster_changes: Dict[str, List[RosterChange]] = field(default_factory=dict)
+    financial_impact: Dict[str, float] = field(default_factory=dict)
+    competitiveness_impact: Dict[str, float] = field(default_factory=dict)
+    generated_at: str = field(default_factory=lambda: datetime.now().isoformat())
+    solver_status: str = "OPTIMAL"
+    objective_value: float = 0.0
+    
+    @classmethod
+    def from_result(
+        cls,
+        result: 'AcquisitionEngineResult',
+    ) -> 'StrategyReport':
+        """
+        从引擎结果构建报告 (T005)
+        
+        Args:
+            result: AcquisitionEngineResult 引擎结果
+            
+        Returns:
+            StrategyReport: 策略报告
+        """
+        # 构建球员排名
+        player_rankings = []
+        if hasattr(result, 'player_rankings') and result.player_rankings:
+            for pr in result.player_rankings:
+                player_rankings.append(PlayerRanking(
+                    player_id=pr.get('player_id', ''),
+                    name=pr.get('name', ''),
+                    position=pr.get('position', ''),
+                    pps=pr.get('pps', 0.0),
+                    expected_minutes=pr.get('expected_minutes', 0.0),
+                    salary_m=pr.get('salary_m', 0.0),
+                    value_score=pr.get('value_score', 0.0),
+                ))
+        
+        # 构建阵容变更
+        roster_changes = {
+            "trades_out": [],
+            "trades_in": [],
+            "extensions": [],
+            "waives": [],
+            "signings": [],
+        }
+        if hasattr(result, 'roster_changes') and result.roster_changes:
+            for change in result.roster_changes:
+                rc = RosterChange(
+                    change_type=change.get('change_type', 'unknown'),
+                    player_id=change.get('player_id', ''),
+                    player_name=change.get('player_name', ''),
+                    reason=change.get('reason', ''),
+                    financial_impact_m=change.get('financial_impact_m', 0.0),
+                    timestamp=change.get('timestamp', 0),
+                )
+                key = f"{rc.change_type}s" if not rc.change_type.endswith('s') else rc.change_type
+                if key in roster_changes:
+                    roster_changes[key].append(rc)
+        
+        # 财务影响
+        financial_impact = {
+            "profit_delta": getattr(result, 'profit_delta', 0.0),
+            "cap_usage": getattr(result, 'cap_usage', 0.0),
+            "luxury_tax_risk": getattr(result, 'luxury_tax_risk', 0.0),
+            "dead_money": getattr(result, 'dead_money', 0.0),
+            "total_salary": getattr(result, 'total_salary', 0.0),
+        }
+        
+        # 竞争力影响
+        competitiveness_impact = {
+            "wins_delta": getattr(result, 'wins_delta', 0.0),
+            "s_sat_delta": getattr(result, 's_sat_delta', 0.0),
+            "team_strength_delta": getattr(result, 'team_strength_delta', 0.0),
+            "chemistry_impact": getattr(result, 'chemistry_impact', 0.0),
+        }
+        
+        return cls(
+            decisions=result.decision,
+            player_rankings=player_rankings,
+            roster_changes=roster_changes,
+            financial_impact=financial_impact,
+            competitiveness_impact=competitiveness_impact,
+            solver_status=getattr(result, 'status', 'OPTIMAL'),
+            objective_value=getattr(result, 'objective_value', 0.0),
+        )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """转换为字典 (T005)"""
+        return {
+            "generated_at": self.generated_at,
+            "solver_status": self.solver_status,
+            "objective_value": self.objective_value,
+            "decisions": self.decisions.to_dict(),
+            "player_rankings": [pr.to_dict() for pr in self.player_rankings],
+            "roster_changes": {
+                k: [rc.to_dict() if hasattr(rc, 'to_dict') else rc for rc in v]
+                for k, v in self.roster_changes.items()
+            },
+            "financial_impact": self.financial_impact,
+            "competitiveness_impact": self.competitiveness_impact,
+        }
+    
+    def to_json(self, indent: int = 2) -> str:
+        """转换为 JSON 字符串 (T005)"""
+        return json.dumps(self.to_dict(), indent=indent, ensure_ascii=False)
+
+# @var: StrategyReport.save (function) - 报告持久化入口
+def save_strategy_report(
+    report: StrategyReport,
+    filepath: Union[str, Path],
+    format: str = "json",
+) -> None:
+    """
+    保存策略报告 (T005)
+    
+    Args:
+        report: 策略报告
+        filepath: 输出文件路径
+        format: 输出格式 ('json' 或 'html')
+    """
+    path = Path(filepath)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    
+    if format == "json":
+        content = report.to_json()
+    elif format == "html":
+        content = _render_html_report(report)
+    else:
+        raise ValueError(f"不支持的格式: {format}")
+    
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(content)
+
+# @var: StrategyReport_HTML (str) - HTML 报告模板渲染结果
+def _render_html_report(report: StrategyReport) -> str:
+    """渲染 HTML 报告 (T025 - 连接 HTML 报告生成)"""
+    # 动态导入以避免循环依赖
+    report_module = importlib.import_module('src.engine.report')
+    render_html_report = report_module.render_html_report
+    
+    # 使用临时路径生成 HTML 并返回内容
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.html', delete=False, encoding='utf-8') as tmp:
+        tmp_path = Path(tmp.name)
+    
+    try:
+        render_html_report(report, tmp_path)
+        return tmp_path.read_text(encoding='utf-8')
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
 
 
 @dataclass
@@ -246,7 +498,7 @@ class Year1ActionPlan:
         with open(filepath, 'w', encoding='utf-8') as f:
             f.write(content)
 
-
+# @var: StrategyReportMarkdown (str) - Markdown 报告内容
 def format_report(
     results: List[SolverResult],
     title: str = "NYK-ADMS 优化报告",
@@ -310,7 +562,7 @@ def format_report(
     
     return "\n".join(lines)
 
-
+# @var: ConstraintDiagnosticsMarkdown (str) - 约束诊断报表
 def format_constraint_report(
     violations: Dict[str, float],
 ) -> str:

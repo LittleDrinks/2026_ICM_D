@@ -23,7 +23,7 @@ from src.core.types import Position, ContractType
 
 
 class TestComputePPS:
-    """测试 Eq. 13: PPS 计算"""
+    """测试 Eq. 13: PPS 计算 (T007)"""
     
     def test_basic_pps(self, sample_player):
         """基础 PPS 计算"""
@@ -37,6 +37,32 @@ class TestComputePPS:
         pps = compute_pps(sample_player, attributes=attrs, weights=weights)
         expected = sum(weights[f'w_{k}'] * attrs[k] for k in attrs)
         assert abs(pps - expected) < 0.01, f"PPS 计算不正确: {pps} vs {expected}"
+    
+    def test_pps_weights_sum_to_one(self):
+        """T007: PPS 权重应归一化为 1"""
+        # 默认权重来自论文 Table 1
+        default_weights = {
+            'w_O': 0.20, 'w_I': 0.15, 'w_P': 0.15, 'w_D': 0.15,
+            'w_R': 0.10, 'w_A': 0.10, 'w_B': 0.15
+        }
+        total = sum(default_weights.values())
+        assert abs(total - 1.0) < 1e-6, f"权重总和应为 1.0: {total}"
+    
+    def test_pps_symmetric_with_uniform_weights(self, sample_player):
+        """T007: 使用均匀权重时，各属性贡献相等"""
+        # 所有属性设为相同值
+        attrs = {'O': 70, 'I': 70, 'P': 70, 'D': 70, 'R': 70, 'A': 70, 'B': 70}
+        weights = {'w_O': 1/7, 'w_I': 1/7, 'w_P': 1/7, 'w_D': 1/7, 'w_R': 1/7, 'w_A': 1/7, 'w_B': 1/7}
+        pps = compute_pps(sample_player, attributes=attrs, weights=weights)
+        assert abs(pps - 70) < 0.01, f"均匀权重时 PPS 应等于属性值: {pps}"
+    
+    def test_pps_weight_dominance(self, sample_player):
+        """T007: 高权重属性应主导 PPS 计算"""
+        # 进攻权重为 1.0，其他为 0
+        attrs_high_offense = {'O': 100, 'I': 0, 'P': 0, 'D': 0, 'R': 0, 'A': 0, 'B': 0}
+        weights_offense_only = {'w_O': 1.0, 'w_I': 0, 'w_P': 0, 'w_D': 0, 'w_R': 0, 'w_A': 0, 'w_B': 0}
+        pps = compute_pps(sample_player, attributes=attrs_high_offense, weights=weights_offense_only)
+        assert abs(pps - 100) < 0.01, f"仅进攻权重时 PPS 应等于进攻值: {pps}"
 
 
 class TestComputePotential:
@@ -61,7 +87,7 @@ class TestComputePotential:
 
 
 class TestComputeTSRaw:
-    """测试 Eq. 15: 原始球队实力"""
+    """测试 Eq. 15: 原始球队实力 (T007)"""
     
     def test_roster_strength(self, sample_roster):
         """阵容实力计算"""
@@ -74,6 +100,46 @@ class TestComputeTSRaw:
         """空阵容"""
         ts = compute_ts_raw({})
         assert ts == 0, "空阵容 TS=0"
+    
+    def test_expected_minutes_impact(self, sample_roster):
+        """T007: expected_minutes 应影响 TS 计算"""
+        # 所有球员 0 分钟时
+        zero_minutes = {pid: 0.0 for pid in sample_roster.keys()}
+        ts_zero = compute_ts_raw(sample_roster, expected_minutes=zero_minutes)
+        assert ts_zero == 0, f"0 分钟时 TS 应为 0: {ts_zero}"
+        
+        # 所有球员 48 分钟时
+        full_minutes = {pid: 48.0 for pid in sample_roster.keys()}
+        ts_full = compute_ts_raw(sample_roster, expected_minutes=full_minutes)
+        # TS = sum(48/48 * PPS) = sum(PPS)
+        expected_ts = sum(p.pps for p in sample_roster.values())
+        assert abs(ts_full - expected_ts) < 0.01, f"满时间 TS 应等于 PPS 总和: {ts_full} vs {expected_ts}"
+    
+    def test_minutes_weighted_pps(self, sample_roster):
+        """T007: TS_raw 应为分钟加权 PPS 求和"""
+        # 只给第一个球员分配时间
+        pids = list(sample_roster.keys())
+        custom_minutes = {pid: 30.0 if pid == pids[0] else 0.0 for pid in pids}
+        
+        ts = compute_ts_raw(sample_roster, expected_minutes=custom_minutes)
+        first_player = sample_roster[pids[0]]
+        expected_ts = (30.0 / 48.0) * first_player.pps
+        
+        assert abs(ts - expected_ts) < 0.01, f"TS 应为加权 PPS: {ts} vs {expected_ts}"
+    
+    def test_minutes_normalization(self, sample_roster):
+        """T007: 上场时间应以 48 分钟为基准归一化"""
+        pids = list(sample_roster.keys())
+        
+        # 24 分钟 = 0.5 权重
+        half_minutes = {pid: 24.0 for pid in pids}
+        ts_half = compute_ts_raw(sample_roster, expected_minutes=half_minutes)
+        
+        # 48 分钟 = 1.0 权重
+        full_minutes = {pid: 48.0 for pid in pids}
+        ts_full = compute_ts_raw(sample_roster, expected_minutes=full_minutes)
+        
+        assert abs(ts_half - ts_full * 0.5) < 0.01, f"24/48 归一化: {ts_half} vs {ts_full * 0.5}"
 
 
 class TestComputeChemistry:

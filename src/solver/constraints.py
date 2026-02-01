@@ -96,7 +96,8 @@ class ConstraintDualInfo:
             "lambda_apron": self.lambda_apron,
         }
 
-
+# @formula: Eq.32 - CVaR Main Constraint
+# @var: ζ_t + (1/(1-α)|Ω|) Σ ν_t^ω (np.ndarray) - 约束残差
 def cvar_main_constraint(
     profit_scenarios: np.ndarray,
     nu: float,
@@ -127,7 +128,8 @@ def cvar_main_constraint(
     residuals = -(z_scenarios + profit_scenarios - nu)
     return residuals
 
-
+# @formula: Eq.33 - CVaR Auxiliary Constraint
+# @var: ν_t^ω (np.ndarray) - 超额损失残差
 def cvar_aux_constraint(
     z_scenarios: np.ndarray,
 ) -> np.ndarray:
@@ -146,7 +148,8 @@ def cvar_aux_constraint(
     # 转换为 <= 形式: -z_omega <= 0
     return -z_scenarios
 
-
+# @formula: Eq.32-33 - CVaR Budget Hard Constraint
+# @var: CVaRConstraintResult - CVaR 诊断结果
 def cvar_budget_constraint(
     roster_salaries: np.ndarray,
     durability_scenarios: np.ndarray,
@@ -237,7 +240,8 @@ def cvar_budget_constraint(
         activation_rate=activation_rate,
     )
 
-
+# @formula: Eq.32 - CVaR Value Extraction
+# @var: CVaR(Profit) (float) - CVaR 数值
 def cvar_value(
     profit_scenarios: np.ndarray,
     probabilities: np.ndarray,
@@ -284,7 +288,8 @@ def cvar_value(
     
     return cvar, var
 
-
+# @formula: Eq.35 - Salary Cap Limit
+# @var: violation (float) - 工资帽违反量
 def salary_cap_constraint(
     total_salary: float,
     salary_cap: float,
@@ -305,7 +310,8 @@ def salary_cap_constraint(
     """
     return max(0, total_salary - salary_cap)
 
-
+# @formula: Eq.36 - Roster Size Bounds
+# @var: (violation_min, violation_max) (Tuple[float,float]) - 阵容约束违反量
 def roster_size_constraint(
     roster_size: int,
     min_size: int = 14,
@@ -328,7 +334,8 @@ def roster_size_constraint(
     max_violation = max(0, roster_size - max_size)
     return min_violation, max_violation
 
-
+# @formula: Debt Limit - Policy Constraint
+# @var: violation (float) - 债务约束违反量
 def debt_constraint(
     current_debt: float,
     max_debt: float,
@@ -347,7 +354,8 @@ def debt_constraint(
     """
     return max(0, current_debt - max_debt)
 
-
+# @formula: Eq.30 Constraint - Competitiveness Floor
+# @var: violation (float) - 竞争力违反量
 def competitiveness_constraint(
     competitiveness: float,
     s_min: float,
@@ -374,7 +382,8 @@ def competitiveness_constraint(
         return max(0, s_min - competitiveness)
     return 0.0
 
-
+# @formula: League Rule - Trade Compliance
+# @var: violation (float) - 交易规则违反量
 def trade_rules_constraint(
     trade_decision: 'TradeDecision',
     current_picks: int,
@@ -584,7 +593,8 @@ except ImportError:
     CVXPY_AVAILABLE = False
     cp = None
 
-
+# @formula: Eq.32-33 - CVaR Budget (cvxpy)
+# @var: constraints (List[cp.Constraint]) - CVaR 约束集合
 def build_cvar_budget_constraints_cvxpy(
     zeta: 'cp.Variable',
     nu: 'cp.Variable',
@@ -649,7 +659,8 @@ def build_cvar_budget_constraints_cvxpy(
     
     return constraints, "cvar_budget"
 
-
+# @formula: Liquidity Constraint - Cash Floor
+# @var: constraint (cp.Constraint) - 流动性约束
 def build_liquidity_constraint_cvxpy(
     cash: 'cp.Variable',
     min_cash: float,
@@ -672,7 +683,8 @@ def build_liquidity_constraint_cvxpy(
     constraints = [cash >= min_cash]
     return constraints, "liquidity"
 
-
+# @formula: DSCR Constraint - Debt Service Coverage
+# @var: constraint (cp.Constraint) - DSCR 约束
 def build_dscr_constraint_cvxpy(
     ebitda: 'cp.Variable',
     debt_service: float,
@@ -698,7 +710,8 @@ def build_dscr_constraint_cvxpy(
     constraints = [ebitda >= min_dscr * debt_service]
     return constraints, "dscr"
 
-
+# @formula: Roster Bounds Constraint
+# @var: constraints (List[cp.Constraint]) - 阵容上下限约束
 def build_roster_constraints_cvxpy(
     roster_size: 'cp.Variable',
     min_size: int = 14,
@@ -726,7 +739,8 @@ def build_roster_constraints_cvxpy(
     ]
     return constraints, "roster_size"
 
-
+# @formula: Salary Cap Constraint (cvxpy)
+# @var: constraints (List[cp.Constraint]) - 工资帽约束
 def build_salary_cap_constraints_cvxpy(
     total_salary: 'cp.Variable',
     cap: float,
@@ -753,7 +767,8 @@ def build_salary_cap_constraints_cvxpy(
     constraints = [total_salary <= apron]
     return constraints, "salary_apron"
 
-
+# @formula: Eq.2 - Competitiveness Floor (cvxpy)
+# @var: constraint (cp.Constraint) - 竞争力约束
 def build_competitiveness_constraint_cvxpy(
     s_sat: 'cp.Variable',
     s_min: float,
