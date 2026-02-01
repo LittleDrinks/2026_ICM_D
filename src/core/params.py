@@ -77,6 +77,10 @@ class ConfigurableParameters:
         bundle_max_iter: Bundle Method 最大迭代
         bundle_tol: 收敛容差
         bundle_step: 步长参数
+        solver_backend: CVXPY 后端求解器
+        solver_verbose: 求解器日志
+        solver_timeout: 求解器超时
+        mip_gap: MIP 相对间隙容差
     """
     # 绩效模型参数 (Eq. 1)
     a0: float = 0.0           # 胜场映射截距
@@ -98,10 +102,24 @@ class ConfigurableParameters:
     n_scenarios: int = 100    # 场景数量 |Ω|
     random_seed: int = 42     # 随机种子
     
-    # 优化器参数
-    bundle_max_iter: int = 100  # Bundle Method 最大迭代
-    bundle_tol: float = 1e-4    # 收敛容差
-    bundle_step: float = 0.1    # 步长参数
+    # CVXPY/HiGHS 求解器配置 (T001/T002)
+    solver_backend: str = "HIGHS"  # CVXPY 后端: HIGHS, ECOS, SCS
+    solver_verbose: bool = False   # 求解器日志
+    solver_timeout: int = 3600     # 求解器超时 (秒)
+    mip_gap: float = 0.01          # MIP 相对间隙容差
+    
+    # Proximal Bundle Method 参数 (Eq. 32)
+    bundle_max_iter: int = 100     # Bundle Method 最大迭代
+    bundle_tol: float = 1e-4       # 收敛容差
+    bundle_step: float = 0.1       # 步长参数
+    bundle_mu: float = 1.0         # 近端参数 μ
+    bundle_m_L: float = 0.1        # 线搜索下降因子
+    bundle_size: int = 20          # Bundle 最大大小
+    
+    # Lagrangian 松弛参数 (Eq. 31)
+    lagrangian_max_iter: int = 50  # Lagrangian 最大迭代
+    lagrangian_step_init: float = 1.0   # 初始步长
+    lagrangian_step_decay: float = 0.95 # 步长衰减
     
     # w* 网格搜索参数
     w_grid_min: float = 0.0     # 权重下界
@@ -114,6 +132,10 @@ class ConfigurableParameters:
         assert self.bundle_max_iter > 0, f"bundle_max_iter must be > 0, got {self.bundle_max_iter}"
         assert self.bundle_tol > 0, f"bundle_tol must be > 0, got {self.bundle_tol}"
         assert 0 <= self.w_grid_min < self.w_grid_max <= 1, "w_grid range must be in [0, 1]"
+        assert self.solver_backend in ["HIGHS", "ECOS", "SCS", "OSQP", "CLARABEL"], f"Invalid solver_backend: {self.solver_backend}"
+        assert self.mip_gap > 0, f"mip_gap must be > 0, got {self.mip_gap}"
+        assert self.bundle_mu > 0, f"bundle_mu must be > 0, got {self.bundle_mu}"
+        assert 0 < self.lagrangian_step_decay <= 1, f"lagrangian_step_decay must be in (0, 1], got {self.lagrangian_step_decay}"
 
 
 @dataclass

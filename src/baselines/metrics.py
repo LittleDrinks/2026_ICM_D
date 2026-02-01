@@ -1,11 +1,11 @@
 """
-评估指标: M1, M2, M3
+评估指标: M1, M2, M3 (T032)
 
 论文章节: Section 8.2 (Evaluation Metrics)
 功能需求: FR-H04~H06
 """
 
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Optional
 import numpy as np
 
 from src.solver.objective import SolverResult
@@ -90,6 +90,91 @@ def compute_m3_cvar_ratio(results: List[SolverResult]) -> float:
         return 0.0
     
     return total_cvar / total_expected
+
+
+def compute_cvar_activation_rate(results: List[SolverResult]) -> float:
+    """
+    CVaR 激活率 (T032)
+    
+    计算 CVaR 约束激活的月份比例。
+    
+    Args:
+        results: 求解结果列表
+        
+    Returns:
+        activation_rate: 激活率 [0, 1]
+    """
+    if not results:
+        return 0.0
+    
+    feasible_results = [r for r in results if r.is_feasible]
+    if not feasible_results:
+        return 0.0
+    
+    # 统计 CVaR 约束激活的月份
+    activated_count = sum(
+        1 for r in feasible_results 
+        if hasattr(r, 'cvar_activation_rate') and r.cvar_activation_rate > 0.5
+    )
+    
+    # 备用方法：基于 CVaR 与期望的差距判断
+    if activated_count == 0:
+        for r in feasible_results:
+            if r.expected_profit > 0:
+                ratio = r.cvar_profit / r.expected_profit
+                if ratio < 0.85:  # CVaR < 85% 期望说明有风险约束激活
+                    activated_count += 1
+    
+    return activated_count / len(feasible_results)
+
+
+def compute_lambda_cvar_average(results: List[SolverResult]) -> float:
+    """
+    平均 λ_CVaR 影子价格 (T032)
+    
+    Args:
+        results: 求解结果列表
+        
+    Returns:
+        lambda_cvar: 平均影子价格
+    """
+    if not results:
+        return 0.0
+    
+    lambda_cvars = []
+    for r in results:
+        if r.is_feasible and hasattr(r, 'lambda_cvar'):
+            lambda_cvars.append(r.lambda_cvar)
+    
+    if not lambda_cvars:
+        # 备用估计：基于期望-CVaR 差额
+        for r in results:
+            if r.is_feasible and r.expected_profit != 0:
+                spread = r.expected_profit - r.cvar_profit
+                # 影子价格近似为利润差的一定比例
+                lambda_cvars.append(max(0, spread * 0.1))
+    
+    return float(np.mean(lambda_cvars)) if lambda_cvars else 0.0
+
+
+def compute_risk_diagnostics(
+    results: List[SolverResult],
+) -> Dict[str, float]:
+    """
+    计算完整风险诊断 (T032)
+    
+    Args:
+        results: 求解结果列表
+        
+    Returns:
+        diagnostics: 风险诊断字典
+    """
+    return {
+        'cvar_activation_rate': compute_cvar_activation_rate(results),
+        'lambda_cvar': compute_lambda_cvar_average(results),
+        'M3_cvar_ratio': compute_m3_cvar_ratio(results),
+        'worst_case_profit': sum(r.worst_case_profit for r in results if r.is_feasible),
+    }
 
 
 def compute_sharpe_ratio(

@@ -31,7 +31,7 @@
 
 **Why this priority**: 论文明确强调这是一个"decision engine"而非一次性计算，月度滚动执行是核心特性。
 
-**Independent Test**: 执行连续两个月的优化，验证状态更新方程 (Eq. 8-15) 正确应用。
+**Independent Test**: 执行连续两个月的优化，验证状态更新方程 (Eq. 5-12) 正确应用。
 
 **Acceptance Scenarios**:
 
@@ -51,7 +51,7 @@
 **Acceptance Scenarios**:
 
 1. **Given** 模糊集参数 $(\hat{\mu}_t, \hat{\sigma}_t, \rho_{\mu,t}, \rho_{\sigma,t})$，**When** 求解内层最小化问题，**Then** 正确计算最坏情况期望值
-2. **Given** 随机向量 $Z_t$（宏观乘数+伤病损失驱动），**When** 构造模糊集，**Then** 模糊集满足公式(16)的矩约束形式
+2. **Given** 随机向量 $Z_t$（宏观乘数+伤病损失驱动），**When** 构造模糊集，**Then** 模糊集满足公式(31)的矩约束形式
 
 ---
 
@@ -65,7 +65,7 @@
 
 **Acceptance Scenarios**:
 
-1. **Given** 置信水平 $\alpha=0.95$ 和预算比例 $\eta=0.25$，**When** 计算 CVaR 约束，**Then** 辅助变量 $\zeta_t, \nu_t^\omega$ 满足公式(17)-(18)
+1. **Given** 置信水平 $\alpha=0.95$ 和预算比例 $\eta=0.25$，**When** 计算 CVaR 约束，**Then** 辅助变量 $\zeta_t, \nu_t^\omega$ 满足公式(32)-(33)
 2. **Given** 场景集 $\Omega$ 和耐久性阈值 $\tau$，**When** 有球员 $Dur_{i,t}^\omega < \tau$，**Then** 该球员薪资计入风险敞口
 
 ---
@@ -158,40 +158,40 @@
 
 #### 模块 B：状态更新方程
 
-- **FR-B01**: 系统必须实现现金更新 $\text{Cash}_{t+1} = \text{Cash}_t + \text{Profit}_t - \text{DebtService}_t$ (Eq. 8)
-- **FR-B02**: 系统必须实现债务更新 $\text{Debt}_{t+1} = \text{Debt}_t + \Delta\text{Debt}_t$ (Eq. 9)
-- **FR-B03**: 系统必须实现阵容稳定天数更新：若阵容未变则 $+30$，否则重置为 $0$ (Eq. 10)
-- **FR-B04**: 系统必须实现连胜/连败更新 $\text{Streak}_{t+1} = \text{UpdateStreak}(\text{Streak}_t, \text{Wins}_t)$ (Eq. 11)
-- **FR-B05**: 系统必须实现球员 PPS 更新 $PPS_{i,t+1} = PPS_{i,t} + \Delta PPS_{i,t}$ (Eq. 12)
-- **FR-B06**: 系统必须实现潜力更新 $Pot_{i,t+1} = \text{PotUpdate}(PPS_{i,t+1}, \lambda_i, \Delta_i, I_{\text{dur},i,t+1})$ (Eq. 13)
-- **FR-B07**: 系统必须实现耐久性更新 $Dur_{i,t+1} = \text{DurUpdate}(Dur_{i,t}, \text{InjuryEvents}_{i,t})$ (Eq. 14)
-- **FR-B08**: 系统必须实现剩余合同年限更新 $Rem_{i,t+1} = \max(Rem_{i,t} - 1, 0)$ (Eq. 15)
+- **FR-B01**: 系统必须实现现金更新 $\text{Cash}_{t+1} = \text{Cash}_t + \text{Profit}_t - \text{DebtService}_t$ (Eq. 5)
+- **FR-B02**: 系统必须实现债务更新 $\text{Debt}_{t+1} = \text{Debt}_t + \Delta\text{Debt}_t$ (Eq. 6)
+- **FR-B03**: 系统必须实现阵容稳定天数更新：若阵容未变则 $+30$，否则重置为 $0$ (Eq. 7)
+- **FR-B04**: 系统必须实现连胜/连败更新 $\text{Streak}_{t+1} = \text{UpdateStreak}(\text{Streak}_t, \text{Wins}_t)$ (Eq. 8)
+- **FR-B05**: 系统必须实现球员 PPS 更新 $PPS_{i,t+1} = PPS_{i,t} + \Delta PPS_{i,t}$ (Eq. 9)
+- **FR-B06**: 系统必须实现潜力更新 $Pot_{i,t+1} = \text{PotUpdate}(PPS_{i,t+1}, \lambda_i, \Delta_i, I_{\text{dur},i,t+1})$ (Eq. 10)
+- **FR-B07**: 系统必须实现耐久性更新 $Dur_{i,t+1} = \text{DurUpdate}(Dur_{i,t}, \text{InjuryEvents}_{i,t})$ (Eq. 11)
+- **FR-B08**: 系统必须实现剩余合同年限更新 $Rem_{i,t+1} = \max(Rem_{i,t} - 1, 0)$ (Eq. 12)
 
 #### 模块 C：球员绩效计算
 
-- **FR-C01**: 系统必须实现 PPS 公式 $PPS_{i,t} = w_O O_{i,t} + w_I I_{i,t} + w_P P_{i,t} + w_D D_{i,t} + w_R R_{i,t} + w_A A_{i,t} + w_B B_{i,t}$ (Eq. 2)
-- **FR-C02**: 系统必须实现潜力计算 $Pot_{i,t} = 100 \cdot [(1-\lambda_i)PPS_{i,t} + \lambda_i \cdot \text{clip}_{[0,1]}(PPS_{i,t} + \Delta_i/99)] \cdot I_{\text{dur},i,t}$ (Eq. 3)。注：PPS 使用归一化值 [0,1]，clip 函数将值限制在 [0, 1] 范围内
-- **FR-C03**: 系统必须实现团队原始强度 $TS_{\text{raw},t} = \sum_{i \in \mathcal{I}_t} \frac{\mathbb{E}[\text{Min}_{i,t}]}{48} \cdot PPS_{i,t}$ (Eq. 4)。注：$\mathbb{E}[\text{Min}_{i,t}]$ 为期望上场时间，是 Table 1 输入的一部分；当前实现保持 $\mathbb{E}[\text{Min}_{i,t}] = \mathbb{E}[\text{Min}_{i,0}]$（初值）
-- **FR-C04**: 系统必须实现化学反应系数 $C_{\text{chem},t} = 1 + \gamma_1 \cdot \text{Streak}_t + \gamma_2 \cdot \ln(\text{DaysStable}_t + e)$ (Eq. 5)
-- **FR-C05**: 系统必须实现 DRO 伤病系数 $I_{\text{inj},t}^{\text{DRO}} = \min_{P \in \mathcal{P}_{\text{inj},t}} \mathbb{E}_P[g(L_{\text{inj},t})]$ (Eq. 6)
-- **FR-C06**: 系统必须实现教练/员工效应 $E_{\text{effect},t} = (\text{CoachScore} \cdot \text{WinRate}_{\text{recent},t}) + \alpha_s \ln(E_{\text{staff},t})$ (Eq. 7)
-- **FR-C07**: 系统必须实现调整后团队强度 $TS_{\text{adj},t} = TS_{\text{raw},t} \cdot C_{\text{chem},t} \cdot I_{\text{inj},t}^{\text{DRO}} \cdot E_{\text{effect},t}$ (Eq. 7)
-- **FR-C08**: 系统必须实现绩效映射 $\text{Perf}_t = f_{\text{perf}}(TS_{\text{adj},t})$ (Eq. 7)
-- **FR-C09**: 系统必须实现胜场映射 $\text{Wins}_t \approx a_0 + a_1 \cdot TS_{\text{adj},t}$ (Eq. 1)
+- **FR-C01**: 系统必须实现 PPS 公式 $PPS_{i,t} = w_O O_{i,t} + w_I I_{i,t} + w_P P_{i,t} + w_D D_{i,t} + w_R R_{i,t} + w_A A_{i,t} + w_B B_{i,t}$ (Eq. 13)
+- **FR-C02**: 系统必须实现潜力计算 $Pot_{i,t} = 100 \cdot [(1-\lambda_i)PPS_{i,t} + \lambda_i \cdot \text{clip}_{[0,1]}(PPS_{i,t} + \Delta_i/99)] \cdot I_{\text{dur},i,t}$ (Eq. 14)。注：PPS 使用归一化值 [0,1]，clip 函数将值限制在 [0, 1] 范围内
+- **FR-C03**: 系统必须实现团队原始强度 $TS_{\text{raw},t} = \sum_{i \in \mathcal{I}_t} \frac{\mathbb{E}[\text{Min}_{i,t}]}{48} \cdot PPS_{i,t}$ (Eq. 15)。注：$\mathbb{E}[\text{Min}_{i,t}]$ 为期望上场时间，是 Table 1 输入的一部分；当前实现保持 $\mathbb{E}[\text{Min}_{i,t}] = \mathbb{E}[\text{Min}_{i,0}]$（初值）
+- **FR-C04**: 系统必须实现化学反应系数 $C_{\text{chem},t} = 1 + \gamma_1 \cdot \text{Streak}_t + \gamma_2 \cdot \ln(\text{DaysStable}_t + e)$ (Eq. 16)
+- **FR-C05**: 系统必须实现 DRO 伤病系数 $I_{\text{inj},t}^{\text{DRO}} = \min_{P \in \mathcal{P}_{\text{inj},t}} \mathbb{E}_P[g(L_{\text{inj},t})]$ (Eq. 17)
+- **FR-C06**: 系统必须实现教练/员工效应 $E_{\text{effect},t} = (\text{CoachScore} \cdot \text{WinRate}_{\text{recent},t}) + \alpha_s \ln(E_{\text{staff},t})$ (Eq. 18)
+- **FR-C07**: 系统必须实现调整后团队强度 $TS_{\text{adj},t} = TS_{\text{raw},t} \cdot C_{\text{chem},t} \cdot I_{\text{inj},t}^{\text{DRO}} \cdot E_{\text{effect},t}$ (Eq. 19)
+- **FR-C08**: 系统必须实现绩效映射 $\text{Perf}_t = f_{\text{perf}}(TS_{\text{adj},t})$ (Eq. 19)
+- **FR-C09**: 系统必须实现胜场映射 $\text{Wins}_t \approx a_0 + a_1 \cdot TS_{\text{adj},t}$ (Eq. 3)
 
 #### 模块 D：财务模型
 
 - **FR-D01**: 系统必须实现利润计算 $\text{Profit}_t = \text{Rev}_t - \text{Cost}_t$
-- **FR-D02**: 系统必须实现宏观乘数 $M_{\text{macro},t} = \frac{\text{DispIncome}_{NY,t}}{\text{BaselineDI}} \cdot (1-\text{Unemployment}_t) \cdot (1 - \delta \cdot \text{Attn}_{\text{AltSports},t})$
-- **FR-D03**: 系统必须实现明星收入 $R_{\text{star},t} = \sum_{i \in \mathcal{I}_t} \beta_\star \cdot \frac{B_{i,t}}{B_{\text{ref}}}$
-- **FR-D04**: 系统必须实现饱和度函数 $S_{\text{sat}}(\text{Wins}_t) = \frac{K}{1 + \exp(-r(\text{Wins}_t - W_0))}$
-- **FR-D05**: 系统必须实现门票收入函数 $\text{Gate}_t = f_{\text{gate}}(\bm{x}_{\text{tick},t}, S_{\text{sat},t})$
-- **FR-D06**: 系统必须实现商品收入函数 $\text{Merc}_t = f_{\text{merc}}(\bm{x}_{\text{merc},t}, S_{\text{sat},t})$
-- **FR-D07**: 系统必须实现聚合收入 $\text{Rev}_t = M_{\text{macro},t} \cdot S_{\text{sat},t} \cdot (\text{TV}_t + \text{Gate}_t + \text{Merc}_t) + R_{\text{star},t}$
-- **FR-D08**: 系统必须实现薪资成本 $\text{Cost}_{\text{sal},t} = \sum_{i \in \mathcal{I}_t} Sal_{i,t} + \text{LuxuryTax}(\sum_{i} Sal_{i,t}; \theta_{\text{tax}})$
-- **FR-D09**: 系统必须实现运营成本 $\text{Cost}_{\text{ops},t} = C_{\text{fixed},t} + b_{\text{maint},t}$
-- **FR-D10**: 系统必须实现员工成本 $\text{Cost}_{\text{staff},t} = E_{\text{staff},t}$
-- **FR-D11**: 系统必须实现终端价值 DCF $\text{Val}_{\text{long},H}^\omega = \gamma^H (\frac{\mathbb{E}[\text{FCF}_H]}{r_{\text{WACC}} - g_{\text{growth}}} + \sum_{i \in \mathcal{I}_H} \text{NPV}_H(i))$
+- **FR-D02**: 系统必须实现宏观乘数 $M_{\text{macro},t} = \frac{\text{DispIncome}_{NY,t}}{\text{BaselineDI}} \cdot (1-\text{Unemployment}_t) \cdot (1 - \delta \cdot \text{Attn}_{\text{AltSports},t})$ (Eq. 20)
+- **FR-D03**: 系统必须实现明星收入 $R_{\text{star},t} = \sum_{i \in \mathcal{I}_t} \beta_\star \cdot \frac{B_{i,t}}{B_{\text{ref}}}$ (Eq. 21)
+- **FR-D04**: 系统必须实现饱和度函数 $S_{\text{sat}}(\text{Wins}_t) = \frac{K}{1 + \exp(-r(\text{Wins}_t - W_0))}$ (Eq. 22)
+- **FR-D05**: 系统必须实现门票收入函数 $\text{Gate}_t = f_{\text{gate}}(\bm{x}_{\text{tick},t}, S_{\text{sat},t})$ (Eq. 23)
+- **FR-D06**: 系统必须实现商品收入函数 $\text{Merc}_t = f_{\text{merc}}(\bm{x}_{\text{merc},t}, S_{\text{sat},t})$ (Eq. 24)
+- **FR-D07**: 系统必须实现聚合收入 $\text{Rev}_t = M_{\text{macro},t} \cdot S_{\text{sat},t} \cdot (\text{TV}_t + \text{Gate}_t + \text{Merc}_t) + R_{\text{star},t}$ (Eq. 25)
+- **FR-D08**: 系统必须实现薪资成本 $\text{Cost}_{\text{sal},t} = \sum_{i \in \mathcal{I}_t} Sal_{i,t} + \text{LuxuryTax}(\sum_{i} Sal_{i,t}; \theta_{\text{tax}})$ (Eq. 26)
+- **FR-D09**: 系统必须实现运营成本 $\text{Cost}_{\text{ops},t} = C_{\text{fixed},t} + b_{\text{maint},t}$ (Eq. 27)
+- **FR-D10**: 系统必须实现员工成本 $\text{Cost}_{\text{staff},t} = E_{\text{staff},t}$ (Eq. 28)
+- **FR-D11**: 系统必须实现终端价值 DCF $\text{Val}_{\text{long},H}^\omega = \gamma^H (\frac{\mathbb{E}[\text{FCF}_H]}{r_{\text{WACC}} - g_{\text{growth}}} + \sum_{i \in \mathcal{I}_H} \text{NPV}_H(i))$ (Eq. 29)
 
 #### 模块 E：决策变量（6个模块）
 
@@ -204,15 +204,15 @@
 
 #### 模块 F：优化模型
 
-- **FR-F01**: 系统必须实现分布鲁棒目标函数 $\max_{\bm{x}} \min_{P \in \mathcal{P}} \mathbb{E}_P[\sum_{t=0}^{H-1} \gamma^t (w \cdot \text{Profit}_t + (1-w) \cdot \text{Perf}_t)] + \text{Val}_{\text{long},H}$
-- **FR-F02**: 系统必须实现矩基模糊集 $\mathcal{P}_t = \{P: |\mathbb{E}_P[Z_t] - \hat{\mu}_t| \leq \rho_{\mu,t}, |\mathbb{V}_P[Z_t] - \hat{\sigma}_t^2| \leq \rho_{\sigma,t}\}$
+- **FR-F01**: 系统必须实现分布鲁棒目标函数 $\max_{\bm{x}} \min_{P \in \mathcal{P}} \mathbb{E}_P[\sum_{t=0}^{H-1} \gamma^t (w \cdot \text{Profit}_t + (1-w) \cdot \text{Perf}_t)] + \text{Val}_{\text{long},H}$ (Eq. 30)
+- **FR-F02**: 系统必须实现矩基模糊集 $\mathcal{P}_t = \{P: |\mathbb{E}_P[Z_t] - \hat{\mu}_t| \leq \rho_{\mu,t}, |\mathbb{V}_P[Z_t] - \hat{\sigma}_t^2| \leq \rho_{\sigma,t}\}$ (Eq. 31)
 - **FR-F03**: 系统必须实现流动性约束 $\text{Cash}_{t-1} + \text{Profit}_t \geq C_{\min}$
 - **FR-F04**: 系统必须实现偿债能力约束 $\text{Debt}_t \leq D_{\max}$
 - **FR-F05**: 系统必须实现 DSCR 约束 $\frac{\text{EBITDA}_t}{\text{DebtService}_t} \geq \psi_{\text{DSCR}}$
 - **FR-F06**: 系统必须实现联盟规则约束 $\text{TradeRules}(\bm{x}_t; \theta_{\text{rules}}) = \text{True}$
 - **FR-F07**: 系统必须实现阵容规模约束 $14 \leq |\mathcal{I}_t| \leq 15$
-- **FR-F08**: 系统必须实现 CVaR 主约束 $\zeta_t + \frac{1}{(1-\alpha)|\Omega|} \sum_{\omega \in \Omega} \nu_t^\omega \leq \eta \cdot Cap_t$，其中 $\alpha=0.95, \eta=0.25$
-- **FR-F09**: 系统必须实现 CVaR 辅助约束 $\nu_t^\omega \geq (\sum_{i \in \mathcal{I}_t} Sal_{i,t} \cdot \mathbb{I}(Dur_{i,t}^\omega < \tau)) - \zeta_t$ 且 $\nu_t^\omega \geq 0$
+- **FR-F08**: 系统必须实现 CVaR 主约束 $\zeta_t + \frac{1}{(1-\alpha)|\Omega|} \sum_{\omega \in \Omega} \nu_t^\omega \leq \eta \cdot Cap_t$，其中 $\alpha=0.95, \eta=0.25$ (Eq. 32)
+- **FR-F09**: 系统必须实现 CVaR 辅助约束 $\nu_t^\omega \geq (\sum_{i \in \mathcal{I}_t} Sal_{i,t} \cdot \mathbb{I}(Dur_{i,t}^\omega < \tau)) - \zeta_t$ 且 $\nu_t^\omega \geq 0$ (Eq. 33)
 
 #### 模块 G：求解算法
 
@@ -255,7 +255,7 @@
 #### 模块 J：验证与追溯
 
 - **FR-J01**: 代码中每个公式实现必须添加注释，标注对应论文公式编号（如 `# Eq.(2): PPS formula`）
-- **FR-J02**: 系统必须维护一个公式-代码映射文档，列出论文中所有公式（1-18）与代码位置的对应关系
+- **FR-J02**: 系统必须维护一个公式-代码映射文档，列出论文中所有公式（1-33）与代码位置的对应关系
 - **FR-J03**: 对于论文中未明确参数化的函数（$f_{\text{gate}}, f_{\text{merc}}, f_{\text{perf}}, g$ 等），代码中必须添加"# 可修改：占位符实现"注释
 - **FR-J04**: 系统必须包含单元测试，验证每个数学公式的实现正确性（输入→输出符合公式定义）
 - **FR-J05**: 系统必须包含集成测试，验证：(1)约束满足 (2)决策变量在合理范围 (3)NYK-ADMS 优于至少一个基线
@@ -284,7 +284,7 @@
 - **SC-005**: 在相同输入条件下，NYK-ADMS 在 M1（期望利润）或 M2（期望绩效）上优于至少一个基线
 - **SC-006**: Proximal Bundle Method 在 $K_{\max}$ 次迭代内收敛（$\|\bm{d}_k\| < \epsilon$）
 - **SC-007**: 所有 60+ 必需输入参数（论文 Table A1）都有对应的数据加载接口
-- **SC-008**: 状态更新方程 (Eq. 8-15) 能够正确将 $S_t$ 转换为 $S_{t+1}$
+- **SC-008**: 状态更新方程 (Eq. 5-12) 能够正确将 $S_t$ 转换为 $S_{t+1}$
 - **SC-009**: DRO 最坏情况目标值与确定性消融（B3）有可测量的差异
 - **SC-010**: 月度滚动执行能够连续运行至少 24 个月（$T_0$ 窗口）
 

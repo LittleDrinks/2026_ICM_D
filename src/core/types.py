@@ -236,35 +236,39 @@ class Decision:
         """
         assert len(vec) == 17, f"Expected vector of length 17, got {len(vec)}"
         
+        # 辅助函数：裁剪到范围（处理浮点精度问题）
+        def clip(val: float, lo: float, hi: float) -> float:
+            return max(lo, min(hi, val))
+        
         return cls(
             ticketing=TicketingDecision(
-                p_reg=float(vec[0]),
-                d_sea=float(vec[1]),
-                m_prem=float(vec[2]),
+                p_reg=clip(float(vec[0]), 0.5, 2.0),
+                d_sea=clip(float(vec[1]), 0.0, 0.5),
+                m_prem=clip(float(vec[2]), 1.0, 3.0),
             ),
             merch=MerchDecision(
-                p_merc=float(vec[3]),
-                n_spon=int(round(vec[4])),
-                r_stream=float(vec[5]),
+                p_merc=clip(float(vec[3]), 0.5, 2.0),
+                n_spon=max(0, min(20, int(round(vec[4])))),
+                r_stream=clip(float(vec[5]), 0.5, 2.0),
             ),
             venue=VenueDecision(
-                n_ads=int(round(vec[6])),
-                b_maint=float(vec[7]),
-                p_food=float(vec[8]),
+                n_ads=max(0, min(100, int(round(vec[6])))),
+                b_maint=clip(float(vec[7]), 0.5, 2.0),
+                p_food=clip(float(vec[8]), 0.5, 2.0),
             ),
             acquisition=AcquisitionDecision(
                 y_star=bool(round(vec[9])),
-                r_rookie=float(vec[10]),
+                r_rookie=clip(float(vec[10]), 0.0, 1.0),
             ),
             trade=TradeDecision(
-                n_st=int(round(vec[11])),
-                n_pick_keep=int(round(vec[12])),
-                n_pick_up=int(round(vec[13])),
+                n_st=max(0, min(5, int(round(vec[11])))),
+                n_pick_keep=max(0, min(7, int(round(vec[12])))),
+                n_pick_up=max(0, min(3, int(round(vec[13])))),
             ),
             contract=ContractDecision(
-                y_ext=int(round(vec[14])),
-                n_min=int(round(vec[15])),
-                r_bonus=float(vec[16]),
+                y_ext=max(0, min(5, int(round(vec[14])))),
+                n_min=max(0, min(10, int(round(vec[15])))),
+                r_bonus=clip(float(vec[16]), 0.0, 0.3),
             ),
         )
     

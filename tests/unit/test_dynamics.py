@@ -1,7 +1,7 @@
 """
 Dynamics 模块单元测试
 
-测试公式 Eq. 8-15
+测试公式 Eq. 5-12
 """
 
 import pytest
@@ -22,7 +22,7 @@ from src.core.types import Decision
 
 
 class TestUpdateCash:
-    """测试 Eq. 8: 现金更新"""
+    """测试 Eq. 5: 现金更新"""
     
     def test_cash_increase(self):
         """收入大于成本时现金增加"""
@@ -41,7 +41,7 @@ class TestUpdateCash:
 
 
 class TestUpdateDebt:
-    """测试 Eq. 9: 债务更新"""
+    """测试 Eq. 6: 债务更新"""
     
     def test_debt_interest(self):
         """债务利息累积"""
@@ -64,7 +64,7 @@ class TestUpdateDebt:
 
 
 class TestUpdateDaysStable:
-    """测试 Eq. 10: 稳定天数更新"""
+    """测试 Eq. 7: 稳定天数更新"""
     
     def test_stable_no_change(self):
         """无阵容变动时增加"""
@@ -78,7 +78,7 @@ class TestUpdateDaysStable:
 
 
 class TestUpdateStreak:
-    """测试 Eq. 11: 连胜/连败更新"""
+    """测试 Eq. 8: 连胜/连败更新"""
     
     def test_win_streak(self):
         """连胜增加"""
@@ -98,7 +98,7 @@ class TestUpdateStreak:
 
 
 class TestUpdatePPS:
-    """测试 Eq. 12: PPS 更新"""
+    """测试 Eq. 9: PPS 更新"""
     
     def test_pps_development(self, sample_player):
         """球员发展"""
@@ -112,7 +112,7 @@ class TestUpdatePPS:
 
 
 class TestUpdatePotential:
-    """测试 Eq. 13: 潜力更新"""
+    """测试 Eq. 10: 潜力更新"""
     
     def test_potential_decay(self, sample_player):
         """潜力自然衰减"""
@@ -122,7 +122,7 @@ class TestUpdatePotential:
 
 
 class TestUpdateDurability:
-    """测试 Eq. 14: 耐久性更新"""
+    """测试 Eq. 11: 耐久性更新"""
     
     def test_durability_recovery(self, sample_player):
         """健康时耐久性恢复"""
@@ -136,7 +136,7 @@ class TestUpdateDurability:
 
 
 class TestUpdateRemaining:
-    """测试 Eq. 15: 合同剩余年数更新"""
+    """测试 Eq. 12: 合同剩余年数更新"""
     
     def test_contract_countdown(self, sample_player):
         """合同年数倒计时"""

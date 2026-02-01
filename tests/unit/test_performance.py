@@ -1,7 +1,7 @@
 """
 Performance 模块单元测试
 
-测试公式 Eq. 1-7
+测试公式 Eq. 3, 13-17, 19
 """
 
 import pytest
@@ -23,7 +23,7 @@ from src.core.types import Position, ContractType
 
 
 class TestComputePPS:
-    """测试 Eq. 2: PPS 计算"""
+    """测试 Eq. 13: PPS 计算"""
     
     def test_basic_pps(self, sample_player):
         """基础 PPS 计算"""
@@ -40,7 +40,7 @@ class TestComputePPS:
 
 
 class TestComputePotential:
-    """测试 Eq. 3: 潜力计算"""
+    """测试 Eq. 14: 潜力计算"""
     
     def test_potential_range(self, sample_player):
         """潜力值应在合理范围内"""
@@ -61,7 +61,7 @@ class TestComputePotential:
 
 
 class TestComputeTSRaw:
-    """测试 Eq. 4: 原始球队实力"""
+    """测试 Eq. 15: 原始球队实力"""
     
     def test_roster_strength(self, sample_roster):
         """阵容实力计算"""
@@ -77,7 +77,7 @@ class TestComputeTSRaw:
 
 
 class TestComputeChemistry:
-    """测试 Eq. 5: 化学反应"""
+    """测试 Eq. 16: 化学反应"""
     
     def test_chemistry_range(self, sample_state):
         """化学反应值范围"""
@@ -98,7 +98,7 @@ class TestComputeChemistry:
 
 
 class TestComputeInjuryDRO:
-    """测试 Eq. 6: DRO 伤病调整"""
+    """测试 Eq. 17: DRO 伤病调整"""
     
     def test_injury_factor(self, sample_roster):
         """伤病因子计算"""
@@ -114,7 +114,7 @@ class TestComputeInjuryDRO:
 
 
 class TestComputeTSAdj:
-    """测试 Eq. 7: 调整后球队实力"""
+    """测试 Eq. 19: 调整后球队实力"""
     
     def test_ts_adj_factors(self):
         """各因子对 TS 的影响"""
@@ -130,7 +130,7 @@ class TestComputeTSAdj:
 
 
 class TestWinsFromStrength:
-    """测试 Eq. 1: 实力转胜场"""
+    """测试 Eq. 3: 实力转胜场"""
     
     def test_wins_range(self):
         """胜场数范围"""

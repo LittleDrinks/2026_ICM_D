@@ -1,21 +1,22 @@
 """
-矩基模糊集: Eq. 16
+矩基模糊集: Eq. 31
 
 论文章节: Section 4.2 (Distributionally Robust Optimization)
 
 公式映射:
-- Eq. 16: MomentAmbiguitySet - 矩基模糊集定义
+- Eq. 31: MomentAmbiguitySet - 矩基模糊集定义
+- T008: worst_case_expectation() - DRO 最坏期望接口
 """
 
 from dataclasses import dataclass, field
-from typing import Tuple
+from typing import Tuple, Optional, Callable, Dict
 import numpy as np
 
 
 @dataclass
 class MomentAmbiguitySet:
     """
-    矩基模糊集 (Eq. 16)
+    矩基模糊集 (Eq. 31)
     
     P_t = {P : |E_P[xi] - mu_hat| <= rho_mu,
                |Var_P[xi]^{1/2} - sigma_hat| <= rho_sigma}
@@ -54,6 +55,113 @@ class MomentAmbiguitySet:
     def dim(self) -> int:
         """随机变量维度"""
         return len(self.mu_hat)
+    
+    def worst_case_expectation(
+        self,
+        g: Callable[[np.ndarray], float],
+        n_samples: int = 1000,
+        seed: Optional[int] = None,
+        maximize: bool = False,
+    ) -> Tuple[float, np.ndarray, np.ndarray]:
+        """
+        计算最坏情况期望 (T008, Eq. 31)
+        
+        min_{P ∈ P_t} E_P[g(ξ)]  (或 max，取决于 maximize 参数)
+        
+        使用闭式解：对于矩基模糊集和线性/凸函数，
+        最坏情况分布在边界上取得。
+        
+        Args:
+            g: 随机变量的函数 g(xi) -> float
+            n_samples: 用于蒙特卡洛估计的样本数
+            maximize: 是否求最大期望（默认最小期望）
+            seed: 随机种子
+            
+        Returns:
+            (worst_expectation, worst_mu, worst_sigma):
+                最坏期望值、最坏情况均值、最坏情况标准差
+        """
+        if seed is not None:
+            np.random.seed(seed)
+        
+        # 策略：遍历模糊集边界上的极端分布
+        # 对于矩基模糊集，考虑 2^d 个角点 (均值 +/- rho_mu)
+        
+        best_expectation = float('inf') if not maximize else float('-inf')
+        best_mu = self.mu_hat.copy()
+        best_sigma = self.sigma_hat.copy()
+        
+        # 遍历均值的极端情况 (每个维度取 +rho 或 -rho)
+        n_dim = self.dim
+        
+        # 对于高维情况，使用启发式搜索
+        if n_dim > 10:
+            # 随机采样极端点
+            n_corners = min(100, 2 ** n_dim)
+            for _ in range(n_corners):
+                signs = np.random.choice([-1, 1], size=n_dim)
+                test_mu = self.mu_hat + signs * self.rho_mu
+                test_sigma = self.sigma_hat + self.rho_sigma  # 风险厌恶取高方差
+                
+                # 蒙特卡洛估计期望
+                samples = np.random.normal(test_mu, test_sigma, size=(n_samples, n_dim))
+                expectations = np.array([g(s) for s in samples])
+                expected_g = np.mean(expectations)
+                
+                if (not maximize and expected_g < best_expectation) or \
+                   (maximize and expected_g > best_expectation):
+                    best_expectation = expected_g
+                    best_mu = test_mu.copy()
+                    best_sigma = test_sigma.copy()
+        else:
+            # 枚举所有角点
+            for i in range(2 ** n_dim):
+                signs = np.array([(i >> j) & 1 for j in range(n_dim)]) * 2 - 1
+                test_mu = self.mu_hat + signs * self.rho_mu
+                test_sigma = self.sigma_hat + self.rho_sigma
+                
+                # 蒙特卡洛估计
+                samples = np.random.normal(test_mu, test_sigma, size=(n_samples, n_dim))
+                expectations = np.array([g(s) for s in samples])
+                expected_g = np.mean(expectations)
+                
+                if (not maximize and expected_g < best_expectation) or \
+                   (maximize and expected_g > best_expectation):
+                    best_expectation = expected_g
+                    best_mu = test_mu.copy()
+                    best_sigma = test_sigma.copy()
+        
+        return best_expectation, best_mu, best_sigma
+    
+    def validate_distribution(
+        self,
+        mu: np.ndarray,
+        sigma: np.ndarray,
+    ) -> Tuple[bool, Dict[str, float]]:
+        """
+        校验给定分布是否在模糊集内 (T008)
+        
+        Args:
+            mu: 待校验的均值
+            sigma: 待校验的标准差
+            
+        Returns:
+            (is_valid, violations): 是否有效及违反量
+        """
+        mu = np.asarray(mu)
+        sigma = np.asarray(sigma)
+        
+        mu_violation = np.abs(mu - self.mu_hat) - self.rho_mu
+        sigma_violation = np.abs(sigma - self.sigma_hat) - self.rho_sigma
+        
+        is_valid = np.all(mu_violation <= 0) and np.all(sigma_violation <= 0)
+        
+        violations = {
+            "mu_max_violation": float(np.max(np.maximum(0, mu_violation))),
+            "sigma_max_violation": float(np.max(np.maximum(0, sigma_violation))),
+        }
+        
+        return is_valid, violations
     
     def get_worst_case_mean(self, direction: np.ndarray) -> np.ndarray:
         """

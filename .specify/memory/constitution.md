@@ -69,7 +69,7 @@
 
 ## 问题描述
 
-[清楚地描述问题是什么，引用论文位置如 "T1_8.tex Section 3, Eq. 5"]
+[清楚地描述问题是什么，引用论文位置如 "T1_8.tex Section 3, Eq. 16"]
 
 ### 具体表现
 
@@ -79,7 +79,7 @@
 
 ### 论文引用
 
-- T1_8.tex Section 3, Eq. 3-7
+- T1_8.tex Section 3, Eq. 13-19
 - Appendix A, Table 1, row "符号名"
 
 ## 建议与依赖
@@ -113,14 +113,14 @@
 
 ❌ **错误做法**：
 ```python
-# 论文 Eq. 3 没有明确说明 w_O 的取值，但我们假设它默认为 0.2
+# 论文 Eq. 13 没有明确说明 w_O 的取值，但我们假设它默认为 0.2
 w_O = 0.2  # 假设值
 ```
 
 ✅ **正确做法**：
 ```python
 # BLOCKED: 见 docs/paper-issues/issue-2026021-pps-weight.md
-# 论文 Eq. 3 没有给出权重系数 w_O, w_I, ... 的具体值或归一化方法
+# 论文 Eq. 13 没有给出权重系数 w_O, w_I, ... 的具体值或归一化方法
 # 无法继续实现，等待论文澄清
 raise NotImplementedError(
     "compute_performance_score() 阻塞：权重系数不明确。"
@@ -179,7 +179,7 @@ T1_8.tex Appendix A（表1）中的所有必需输入**必须**在求解器执�
 
 ```python
 class CVaRBudget:
-    """CVaR 约束评估（论文方程 19-20）"""
+  """CVaR 约束评估（论文方程 32-33）"""
   
     def evaluate(self, decision_x: dict, scenario_omega: dict) -> float:
         """
@@ -187,7 +187,7 @@ class CVaRBudget:
       
         未在 MVP 中实现。
       
-        TODO (Phase 2): 实现方程 19-20 的完整 CVaR 计算
+        TODO (Phase 2): 实现方程 32-33 的完整 CVaR 计算
           涉及: (1) 伤害场景生成, (2) 薪资损失积分, (3) 分布鲁棒优化
           依赖: InjuryModel, ScenarioGenerator（spec 第4章）
           论文参考: T1_8.tex Section 4, Appendix A (Table 1)
@@ -260,7 +260,7 @@ def compute_performance_score(
     """
     计算球员表现分 PPS。
     
-    方程参考: T1_8.tex Eq. 3
+    方程参考: T1_8.tex Eq. 13
     
     LaTeX notation:
       PPS_{i,t} = w_O O_{i,t} + w_I I_{i,t} + w_P P_{i,t} 
@@ -303,17 +303,17 @@ def compute_team_strength_adjusted(
     """
     计算调整后的团队强度 TS_adj。
     
-    方程参考: T1_8.tex Eq. 18
+    方程参考: T1_8.tex Eq. 19
     
     LaTeX notation:
       TS_{adj,t} = TS_{raw,t} · C_{chem,t} · I_{inj,t}^{DRO} · E_{effect,t}
     
     符号定义:
       - TS_{adj,t}: 调整后的团队强度（adjusted team strength）
-      - TS_{raw,t}: 原始团队强度（raw team strength），见 Eq. 4
-      - C_{chem,t}: 化学系数（chemistry coefficient），见 Eq. 6
-      - I_{inj,t}^{DRO}: 分布鲁棒伤害系数（robust injury coefficient），见 Eq. 12
-      - E_{effect,t}: 教练和工作人员效果（coach & staff effect），见 Eq. 11
+      - TS_{raw,t}: 原始团队强度（raw team strength），见 Eq. 15
+      - C_{chem,t}: 化学系数（chemistry coefficient），见 Eq. 16
+      - I_{inj,t}^{DRO}: 分布鲁棒伤害系数（robust injury coefficient），见 Eq. 17
+      - E_{effect,t}: 教练和工作人员效果（coach & staff effect），见 Eq. 18
     
     参数:
       ts_raw: TS_{raw,t}，由 compute_team_strength_raw() 返回
@@ -371,13 +371,13 @@ def compute_injury_loss(roster, threshold):
     计算伤害损失。
     """
     # ❌ I_{i,t} 是属性（injury attribute），不是损失；混淆了 Dur_{i,t}（durability）
-    # 应该明确是 L_{inj,t}^ω（伤害损失驱动因子，Eq. 12）
+    # 应该明确是 L_{inj,t}^ω（伤害损失驱动因子，Eq. 17）
     return sum(player.get_injury_loss() for player in roster)
 ```
 
 #### 规约清单
 
-- [ ] 每个包含数学的函数都有**论文章节和方程编号**（如 "T1_8.tex Section 3, Eq. 3"）
+- [ ] 每个包含数学的函数都有**论文章节和方程编号**（如 "T1_8.tex Section 3, Eq. 13"）
 - [ ] 所有**符号和变量名**与论文一致（如 `PPS_{i,t}` 不能写成 `perf_score` 或 `player_strength`）
 - [ ] 所有**LaTeX notation** 逐字引用论文，不做简化或个人改写
 - [ ] 上标、下标、特殊符号（如 `^{DRO}`, `_{raw}`）完全保留
@@ -410,13 +410,13 @@ def compute_injury_loss(roster, threshold):
    src/
    ├── core/              # 核心数据结构（状态 S_t）
    │   ├── __init__.py
-   │   ├── state.py       # 状态向量定义 (Eq. 8)
+  │   ├── state.py       # 状态向量定义 (Eq. 4)
    │   └── types.py       # 通用类型、枚举
    ├── models/            # 性能和财务模型（Sections 3）
    │   ├── __init__.py
-   │   ├── performance.py # PPS, TS_raw, 化学系数, 团队强度汇总 (Eq. 3-7)
-   │   ├── finance.py     # 收益、成本、利润 (Eq. 15-22)
-   │   └── dynamics.py    # 伤害、宏观、稳健性 (Eq. 10-14)
+  │   ├── performance.py # PPS, TS_raw, 化学系数, 团队强度汇总 (Eq. 13-19)
+  │   ├── finance.py     # 收益、成本、利润 (Eq. 20-29)
+  │   └── dynamics.py    # 伤害、宏观、稳健性 (Eq. 5-12)
    ├── solver/            # 优化求解器（Section 5）
    │   ├── __init__.py
    │   ├── lagrangian.py  # Lagrangian 松弛与对偶分解
@@ -491,15 +491,15 @@ def compute_injury_loss(roster, threshold):
    - [ ] 阅读 **导言** (Section 1) - 理解问题背景和解决方案框架
    - [ ] 阅读 **Section 2**（问题到模型映射）- 理解输出、要求和对应关系
    - [ ] 阅读 **Section 3**（状态定义和性能/财务模型）
-     - [ ] 状态向量 S_t 的完整定义（Eq. 8）
-     - [ ] 状态更新规则（Eq. 9-14）
-     - [ ] PPS、团队强度、化学系数、伤害系数的所有方程（Eq. 3-12）
-     - [ ] 收益、成本、利润的完整定义（Eq. 15-22）
+    - [ ] 状态向量 S_t 的完整定义（Eq. 4）
+    - [ ] 状态更新规则（Eq. 5-12）
+    - [ ] PPS、团队强度、化学系数、伤害系数的所有方程（Eq. 13-19）
+    - [ ] 收益、成本、利润的完整定义（Eq. 20-29）
    - [ ] 阅读 **Section 4**（场景生成与 DRO）- 理解模糊集和 moment 参数
    - [ ] 阅读 **Section 5**（优化模型 RH-SMIP）
-     - [ ] 目标函数（Eq. 25）
+    - [ ] 目标函数（Eq. 30）
      - [ ] 决策变量的 6 个模块定义
-     - [ ] CVaR 约束（Eq. 19-20）
+    - [ ] CVaR 约束（Eq. 32-33）
    - [ ] 阅读 **Algorithm**（Section 6）- 理解 Lagrangian 松弛 + Proximal Bundle 求解步骤
    - [ ] 阅读 **Appendix A（Table 1）**- 理解所有必需输入及其含义
 
@@ -553,25 +553,25 @@ PR 提交时必须在 PR 描述中附加：
 - [x] 论文摘要和导言
 - [x] Section 2：问题到模型映射
 - [x] Section 3：状态和模型组件
-  - [x] 状态向量 S_t (Eq. 8)
-  - [x] PPS 和团队强度 (Eq. 3-7)
-  - [x] 伤害系数和 DRO (Eq. 12)
+  - [x] 状态向量 S_t (Eq. 4)
+  - [x] PPS 和团队强度 (Eq. 13-19)
+  - [x] 伤害系数和 DRO (Eq. 17)
 - [x] Section 4：场景和 DRO
 - [x] Section 5：优化模型
-  - [x] 目标函数 (Eq. 25)
-  - [x] CVaR 约束 (Eq. 19-20)
+  - [x] 目标函数 (Eq. 30)
+  - [x] CVaR 约束 (Eq. 32-33)
 - [x] Algorithm：Lagrangian + Bundle
 - [x] Appendix A：Table 1 所有输入
 
 ### 第二层：任务理解
-- [x] 关联的论文章节：Section 3, Eq. 3-7
+- [x] 关联的论文章节：Section 3, Eq. 13-19
 - [x] 输入依赖：已检查 Table 1 中 PPS 权重
 - [x] 输出依赖：TS_raw 依赖此函数
 - [x] BLOCKED 检查：无关联问题报告
 - [x] MVP 范围确认：包含在 Phase 1
 
 ### 第三层：符号对齐
-- [x] PPS_{i,t} 是球员 i 在月 t 的表现分（Eq. 3）
+- [x] PPS_{i,t} 是球员 i 在月 t 的表现分（Eq. 13）
 - [x] 量纲：标量，无量纲
 - [x] 取值范围：由权重和属性确定（需 Table 1 参数）
 - [x] 特殊情况：初始 PPS_{i,0} 由表 1 给出或从属性计算

@@ -1,10 +1,10 @@
 """
-基线对比模块
+基线对比模块 (T033)
 
 论文章节: Section 7 (Baselines Comparison)
-任务: T139
+任务: T033, T139
 
-运行全部基线策略并输出 M1, M2, M3 对比结果。
+运行全部基线策略并输出 M1, M2, M3 与 λ_CVaR 对比结果。
 """
 
 from dataclasses import dataclass, field
@@ -23,13 +23,16 @@ from src.baselines.metrics import (
     compute_m1_expected_profit,
     compute_m2_win_probability,
     compute_m3_cvar_ratio,
+    compute_cvar_activation_rate,
+    compute_lambda_cvar_average,
+    compute_risk_diagnostics,
 )
 
 
 @dataclass
 class BaselineResult:
     """
-    单个基线的运行结果
+    单个基线的运行结果 (T033 更新)
     
     Attributes:
         name: 基线名称
@@ -38,6 +41,8 @@ class BaselineResult:
         m1_profit: M1 期望累计利润
         m2_win_prob: M2 盈利概率
         m3_cvar_ratio: M3 CVaR/期望比率
+        cvar_activation_rate: CVaR 激活率 (T033)
+        lambda_cvar: CVaR 影子价格 (T033)
         run_time: 运行时间
     """
     name: str
@@ -46,13 +51,15 @@ class BaselineResult:
     m1_profit: float
     m2_win_prob: float
     m3_cvar_ratio: float
+    cvar_activation_rate: float = 0.0  # T033
+    lambda_cvar: float = 0.0           # T033
     run_time: float = 0.0
 
 
 @dataclass
 class ComparisonResult:
     """
-    全部基线对比结果
+    全部基线对比结果 (T033 更新)
     
     Attributes:
         baseline_results: 各基线结果
@@ -60,12 +67,14 @@ class ComparisonResult:
         best_m2: M2 最优基线名称
         best_m3: M3 最优基线名称
         summary: 对比摘要表格
+        risk_report: 风险诊断报告 (T033)
     """
     baseline_results: Dict[str, BaselineResult] = field(default_factory=dict)
     best_m1: str = ""
     best_m2: str = ""
     best_m3: str = ""
     summary: str = ""
+    risk_report: str = ""  # T033
 
 
 class BaselineComparison:
@@ -140,10 +149,16 @@ class BaselineComparison:
         m2 = compute_m2_win_probability(results)
         m3 = compute_m3_cvar_ratio(results)
         
+        # CVaR 诊断 (T033)
+        cvar_activation = compute_cvar_activation_rate(results)
+        lambda_cvar = compute_lambda_cvar_average(results)
+        
         if self.verbose:
             print(f"  M1 (期望利润): ${m1:.2f}M")
             print(f"  M2 (盈利概率): {m2:.1%}")
             print(f"  M3 (CVaR比率): {m3:.3f}")
+            print(f"  CVaR 激活率: {cvar_activation:.1%}")
+            print(f"  λ_CVaR: {lambda_cvar:.3f}")
             print(f"  运行时间: {run_time:.2f}s")
         
         return BaselineResult(
@@ -153,6 +168,8 @@ class BaselineComparison:
             m1_profit=m1,
             m2_win_prob=m2,
             m3_cvar_ratio=m3,
+            cvar_activation_rate=cvar_activation,  # T033
+            lambda_cvar=lambda_cvar,               # T033
             run_time=run_time,
         )
     
@@ -213,14 +230,14 @@ class BaselineComparison:
         best_m2: str,
         best_m3: str,
     ) -> str:
-        """生成摘要表格"""
+        """生成摘要表格 (T033 更新)"""
         lines = [
-            "\n" + "=" * 60,
+            "\n" + "=" * 70,
             "对比结果摘要",
-            "=" * 60,
+            "=" * 70,
             "",
-            "| 基线 | w | M1 (利润) | M2 (盈利率) | M3 (CVaR比) | 时间 |",
-            "|------|------|----------|------------|------------|------|",
+            "| 基线 | w | M1 (利润) | M2 (盈利率) | M3 (CVaR比) | CVaR激活率 | λ_CVaR |",
+            "|------|------|----------|------------|------------|-----------|--------|",
         ]
         
         for name in ['B1', 'B2', 'B3']:
@@ -232,12 +249,16 @@ class BaselineComparison:
             lines.append(
                 f"| {name} | {r.w:.1f} | ${r.m1_profit:.1f}M{m1_mark} | "
                 f"{r.m2_win_prob:.1%}{m2_mark} | {r.m3_cvar_ratio:.3f}{m3_mark} | "
-                f"{r.run_time:.1f}s |"
+                f"{r.cvar_activation_rate:.1%} | {r.lambda_cvar:.3f} |"
             )
         
         lines.extend([
             "",
             "★ = 该指标最优",
+            "",
+            "风险诊断说明 (论文 Section 8.2):",
+            "  CVaR激活率: CVaR 约束实际绑定的月份比例",
+            "  λ_CVaR: CVaR 约束的平均影子价格（边际风险成本）",
             "",
             "基线说明:",
             "  B1 (Greedy Win):  w=0, 仅最大化绩效",

@@ -1,17 +1,17 @@
 """
-状态动力学模型: Eq. 8-15
+状态动力学模型: Eq. 5-12
 
 论文章节: Section 3.2 (State Dynamics)
 
 公式映射:
-- Eq. 8: update_cash() - 现金更新
-- Eq. 9: update_debt() - 债务更新
-- Eq. 10: update_days_stable() - 阵容稳定天数更新
-- Eq. 11: update_streak() - 连胜/连败更新
-- Eq. 12: update_pps() - PPS 更新
-- Eq. 13: update_potential() - 潜力更新
-- Eq. 14: update_durability() - 耐久性更新
-- Eq. 15: update_remaining() - 剩余合同年限更新
+- Eq. 5: update_cash() - 现金更新
+- Eq. 6: update_debt() - 债务更新
+- Eq. 7: update_days_stable() - 阵容稳定天数更新
+- Eq. 8: update_streak() - 连胜/连败更新
+- Eq. 9: update_pps() - PPS 更新
+- Eq. 10: update_potential() - 潜力更新
+- Eq. 11: update_durability() - 耐久性更新
+- Eq. 12: update_remaining() - 剩余合同年限更新
 """
 
 from typing import Dict, Optional, Tuple
@@ -29,7 +29,7 @@ def update_cash(
     repayment: float = 0.0,
 ) -> float:
     """
-    现金更新 (Eq. 8)
+    现金更新 (Eq. 5)
     
     Cash_{t+1} = Cash_t + Revenue_t - Cost_t + Borrowing_t - Repayment_t
     
@@ -54,7 +54,7 @@ def update_debt(
     delta_t_months: int = 1,
 ) -> float:
     """
-    债务更新 (Eq. 9)
+    债务更新 (Eq. 6)
     
     Debt_{t+1} = Debt_t * (1 + r * delta_t/12) + Borrowing_t - Repayment_t
     
@@ -80,7 +80,7 @@ def update_days_stable(
     delta_t_days: int = 30,
 ) -> int:
     """
-    阵容稳定天数更新 (Eq. 10)
+    阵容稳定天数更新 (Eq. 7)
     
     DaysStable_{t+1} = 0               if roster_changed
                      = DaysStable_t + delta_t  otherwise
@@ -104,7 +104,7 @@ def update_streak(
     games_lost: int,
 ) -> int:
     """
-    连胜/连败更新 (Eq. 11)
+    连胜/连败更新 (Eq. 8)
     
     Streak_{t+1} = f_streak(Streak_t, games_won, games_lost)
     
@@ -147,7 +147,7 @@ def update_pps(
     age_decay_rate: float = 0.1,
 ) -> float:
     """
-    PPS 更新 (Eq. 12)
+    PPS 更新 (Eq. 9)
     
     PPS_{i,t+1} = PPS_{i,t} + training_effect - injury_effect - age_decay
     
@@ -183,7 +183,7 @@ def update_potential(
     decay_rate: float = 0.02,
 ) -> float:
     """
-    潜力更新 (Eq. 13)
+    潜力更新 (Eq. 10)
     
     Pot_{i,t+1} = Pot_{i,t} * (1 - decay) + development_bonus
     
@@ -219,7 +219,7 @@ def update_durability(
     injury_penalty: float = 5.0,
 ) -> float:
     """
-    耐久性更新 (Eq. 14)
+    耐久性更新 (Eq. 11)
     
     Dur_{i,t+1} = Dur_{i,t} - injury_penalty    if injury_occurred
                 = min(Dur_{i,t} + recovery, 100)  otherwise
@@ -247,7 +247,7 @@ def update_remaining(
     extended_years: int = 0,
 ) -> int:
     """
-    剩余合同年限更新 (Eq. 15)
+    剩余合同年限更新 (Eq. 12)
     
     Rem_{i,t+1} = max(0, Rem_{i,t} - delta_t/12) + extended_years
     
@@ -300,7 +300,7 @@ def step_state(
     interest_rate: float = 0.05,
 ) -> State:
     """
-    完整状态更新 (Eq. 8-15 组合)
+    完整状态更新 (Eq. 5-12 组合)
     
     执行一个时间步的状态更新。
     
@@ -328,7 +328,7 @@ def step_state(
     # 更新时间
     new_state.t = state.t + delta_t_months
     
-    # 更新财务 (Eq. 8-9)
+    # 更新财务 (Eq. 5-6)
     new_state.finance.cash = update_cash(
         current_cash=state.finance.cash,
         revenue=revenue,
@@ -341,7 +341,7 @@ def step_state(
     )
     new_state.finance.cumulative_profit += (revenue - cost)
     
-    # 更新化学反应 (Eq. 10-11)
+    # 更新化学反应 (Eq. 7-8)
     new_state.chemistry.days_stable = update_days_stable(
         current_days=state.chemistry.days_stable,
         roster_changed=roster_changed,
@@ -365,26 +365,26 @@ def step_state(
             alpha * new_win_rate + (1 - alpha) * state.chemistry.win_rate_recent
         )
     
-    # 更新球员属性 (Eq. 12-15)
+    # 更新球员属性 (Eq. 9-12)
     for player_id, player in new_state.roster.items():
         injury_occurred = scenario_injuries.get(player_id, False)
         
-        # PPS 更新 (Eq. 12)
+        # PPS 更新 (Eq. 9)
         new_pps = update_pps(
             player=player,
             injury_effect=5.0 if injury_occurred else 0.0,
         )
         
-        # 潜力更新 (Eq. 13)
+        # 潜力更新 (Eq. 10)
         new_potential = update_potential(player=player)
         
-        # 耐久性更新 (Eq. 14)
+        # 耐久性更新 (Eq. 11)
         new_durability = update_durability(
             player=player,
             injury_occurred=injury_occurred,
         )
         
-        # 剩余年限更新 (Eq. 15)
+        # 剩余年限更新 (Eq. 12)
         new_remaining = update_remaining(
             player=player,
             months_passed=delta_t_months,

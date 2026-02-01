@@ -30,6 +30,8 @@ from .dynamics import (
     step_state,
 )
 from .finance import (
+    compute_macro_multiplier,
+    compute_star_revenue,
     compute_gate_revenue,
     compute_merch_revenue,
     compute_sponsor_revenue,
@@ -51,7 +53,7 @@ from .functions import (
 )
 
 __all__ = [
-    # Performance (Eq. 1-7)
+    # Performance (Eq. 13-19, 3)
     "compute_pps",
     "compute_potential",
     "compute_ts_raw",
@@ -60,7 +62,7 @@ __all__ = [
     "compute_staff_effect",
     "compute_ts_adj",
     "wins_from_strength",
-    # Dynamics (Eq. 8-15)
+    # Dynamics (Eq. 5-12)
     "update_cash",
     "update_debt",
     "update_days_stable",
@@ -70,7 +72,9 @@ __all__ = [
     "update_durability",
     "update_remaining",
     "step_state",
-    # Finance
+    # Finance (Eq. 20-29)
+    "compute_macro_multiplier",
+    "compute_star_revenue",
     "compute_gate_revenue",
     "compute_merch_revenue",
     "compute_sponsor_revenue",

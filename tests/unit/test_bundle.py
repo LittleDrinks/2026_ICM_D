@@ -1,7 +1,7 @@
 """
-测试 Proximal Bundle Method 求解器
+测试 Proximal Bundle Method 求解器 (T024)
 
-任务: T111
+任务: T024, T111
 """
 
 import pytest
@@ -12,14 +12,197 @@ from src.solver.bundle import (
     BundleConfig,
     BundleElement,
     ProximalBundleMethod,
+    LagrangianState,
     grid_search_w,
     pareto_frontier,
+    feasibility_pump,
+    fix_integer_solution,
+    cutting_plane_update,
 )
 from src.core.state import State, ChemistryState, FinancialState, MarketState
 from src.core.types import Decision, SolverStatus
 from src.core.params import FixedParameters, ConfigurableParameters
 from src.scenarios.generator import ScenarioSet
 from src.solver.objective import SolverResult
+
+
+class TestLagrangianState:
+    """测试 Lagrangian 松弛状态 (T024, T025)"""
+    
+    def test_creation(self):
+        """测试 Lagrangian 状态创建"""
+        state = LagrangianState()
+        
+        assert state.lambda_liquidity == 0.0
+        assert state.lambda_dscr == 0.0
+        assert state.lambda_competitiveness == 0.0
+    
+    def test_dual_update(self):
+        """测试对偶变量更新 (Eq. 32)"""
+        state = LagrangianState()
+        
+        # 正的次梯度应增加对偶变量
+        subgradients = {
+            'liquidity': 1.0,
+            'dscr': 0.5,
+            'competitiveness': 0.0,
+        }
+        
+        state.update(subgradients, step_size=0.1)
+        
+        assert state.lambda_liquidity > 0
+        assert state.lambda_dscr > 0
+        assert state.lambda_competitiveness == 0.0
+    
+    def test_dual_non_negativity(self):
+        """测试对偶变量非负性"""
+        state = LagrangianState(lambda_liquidity=0.1)
+        
+        # 负的次梯度不应使对偶变量变负
+        subgradients = {'liquidity': -10.0}
+        
+        state.update(subgradients, step_size=0.1)
+        
+        assert state.lambda_liquidity >= 0.0
+
+
+class TestQPSubproblem:
+    """测试 QP 子问题 (T024, T026, Eq. 31)"""
+    
+    def test_qp_with_bundle(self):
+        """测试带 bundle 的 QP 求解"""
+        solver = ProximalBundleMethod(BundleConfig(use_cvxpy=False))
+        
+        # 添加 bundle 元素
+        solver.bundle = [
+            BundleElement(
+                x=np.array([0.5, 0.5]),
+                f=10.0,
+                g=np.array([1.0, 0.5]),
+            ),
+        ]
+        
+        x_k = np.array([0.5, 0.5])
+        lb = np.array([0.0, 0.0])
+        ub = np.array([1.0, 1.0])
+        
+        x_new = solver._solve_qp_subproblem(x_k, lb, ub)
+        
+        # 应该返回在边界内的解
+        assert len(x_new) == 2
+        assert np.all(x_new >= lb)
+        assert np.all(x_new <= ub)
+    
+    def test_qp_empty_bundle(self):
+        """空 bundle 应返回当前点"""
+        solver = ProximalBundleMethod()
+        solver.bundle = []
+        
+        x_k = np.array([0.3, 0.7])
+        lb = np.array([0.0, 0.0])
+        ub = np.array([1.0, 1.0])
+        
+        x_new = solver._solve_qp_subproblem(x_k, lb, ub)
+        
+        np.testing.assert_array_equal(x_new, x_k)
+
+
+class TestCuttingPlaneUpdate:
+    """测试切割平面更新 (T024, T027, Eq. 33)"""
+    
+    def test_add_element(self):
+        """测试添加切割平面"""
+        bundle = [
+            BundleElement(x=np.array([0.5]), f=5.0, g=np.array([1.0])),
+        ]
+        
+        updated = cutting_plane_update(
+            bundle,
+            x_new=np.array([0.6]),
+            f_new=6.0,
+            g_new=np.array([0.8]),
+            max_size=10,
+        )
+        
+        assert len(updated) == 2
+        assert updated[-1].f == 6.0
+    
+    def test_fifo_aggregation(self):
+        """测试 FIFO 聚合"""
+        bundle = [
+            BundleElement(x=np.array([i * 0.1]), f=float(i), g=np.array([1.0]))
+            for i in range(5)
+        ]
+        
+        updated = cutting_plane_update(
+            bundle,
+            x_new=np.array([0.6]),
+            f_new=10.0,
+            g_new=np.array([0.5]),
+            max_size=5,
+            aggregation_type='fifo',
+        )
+        
+        # 最旧的应该被删除
+        assert len(updated) == 5
+        assert updated[-1].f == 10.0
+        assert updated[0].f == 1.0  # 第一个被删除，现在第二个变成第一个
+
+
+class TestFeasibilityPump:
+    """测试可行性泵 (T024, T028)"""
+    
+    def test_integer_rounding(self):
+        """测试整数变量取整"""
+        x_relaxed = np.array([0.3, 0.7, 1.2, 2.8])
+        integer_indices = [2, 3]  # 只有后两个是整数变量
+        lb = np.zeros(4)
+        ub = np.array([1.0, 1.0, 5.0, 5.0])
+        
+        x_fixed, success = feasibility_pump(x_relaxed, integer_indices, lb, ub)
+        
+        # 整数变量应被取整
+        assert x_fixed[2] == 1.0
+        assert x_fixed[3] == 3.0
+        # 非整数变量保持不变
+        assert x_fixed[0] == 0.3
+        assert x_fixed[1] == 0.7
+    
+    def test_respects_bounds(self):
+        """测试边界约束"""
+        x_relaxed = np.array([5.8])  # 接近上界
+        integer_indices = [0]
+        lb = np.array([0.0])
+        ub = np.array([5.0])  # 上界为 5
+        
+        x_fixed, success = feasibility_pump(x_relaxed, integer_indices, lb, ub)
+        
+        # 应被裁剪到上界
+        assert x_fixed[0] <= ub[0]
+
+
+class TestFixIntegerSolution:
+    """测试整数解修复 (T024, T028)"""
+    
+    def test_binary_rounding(self):
+        """测试二元变量取整"""
+        decision = Decision()
+        # 模拟有小数的决策
+        
+        fixed = fix_integer_solution(decision, tolerance=0.5)
+        
+        # 二元变量应该是布尔值
+        assert isinstance(fixed.acquisition.y_star, bool)
+    
+    def test_trade_count_integer(self):
+        """测试交易数量为整数"""
+        decision = Decision()
+        
+        fixed = fix_integer_solution(decision)
+        
+        # n_st 应该是整数
+        assert isinstance(fixed.trade.n_st, int)
+        assert 0 <= fixed.trade.n_st <= 5
 
 
 class TestBundleConfig:

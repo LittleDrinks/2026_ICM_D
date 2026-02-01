@@ -1,20 +1,24 @@
 """
-财务模型: 收入、成本和利润计算
+财务模型: 收入、成本和利润计算 (Eq. 20-29)
 
 论文章节: Section 4 (Financial Model)
 
 公式映射:
-- Gate_t: compute_gate_revenue() - 门票收入
-- Merc_t: compute_merch_revenue() - 商品收入
-- Spon_t: compute_sponsor_revenue() - 赞助收入
-- Venue_t: compute_venue_revenue() - 场馆收入
-- Revenue_t: compute_total_revenue() - 总收入
-- Salary_t: compute_salary_cost() - 薪资成本
-- OpCost_t: compute_operating_cost() - 运营成本
-- LuxTax_t: compute_luxury_tax() - 奢侈税
+- M_macro,t (Eq. 20): compute_macro_multiplier() - 宏观经济乘数
+- R_star,t (Eq. 21): compute_star_revenue() - 明星收入
+- S_sat,t (Eq. 22): from performance.py compute_saturation() - 饱和度函数
+- Gate_t (Eq. 23): compute_gate_revenue() - 门票收入
+    # 可修改：论文仅指定 f_gate(x_tick, S_sat)，具体形式需自定义
+- Merc_t (Eq. 24): compute_merch_revenue() - 商品收入
+    # 可修改：论文仅指定 f_merc(x_merc, S_sat)，具体形式需自定义
+- Revenue_t (Eq. 25): compute_total_revenue() - 总收入
+- Salary_t (Eq. 26): compute_salary_cost() - 薪资成本
+- OpCost_t (Eq. 27): compute_operating_cost() - 运营成本
+- Staff_cost (Eq. 28): 员工成本 = E_staff,t（决策变量）
+- DCF (Eq. 29): compute_terminal_value() - 终端价值 (FR-D11)
+- LuxTax: compute_luxury_tax() - 奢侈税 (NBA CBA 规则，非论文公式)
 - Cost_t: compute_total_cost() - 总成本
 - Profit_t: compute_profit() - 利润
-- V_T: compute_terminal_value() - 终端价值 (FR-D11)
 """
 
 from typing import Dict, Optional
@@ -22,6 +26,94 @@ import numpy as np
 
 from src.core.state import State, PlayerState
 from src.core.types import Decision, TicketingDecision, MerchDecision, VenueDecision
+
+
+def compute_macro_multiplier(
+    disp_income_ny: float,
+    baseline_di: float,
+    unemployment: float,
+    attn_alt_sports: float,
+    *,
+    delta: float = 0.1,
+) -> float:
+    """
+    宏观经济乘数计算 (Eq. 20)
+    
+    LaTeX notation:
+      M_{macro,t} = (DispIncome_{NY,t} / BaselineDI)
+                    * (1 - Unemployment_t)
+                    * (1 - δ * Attn_{AltSports,t})
+    
+    符号定义:
+      - DispIncome_{NY,t}: 纽约地区可支配收入 ($)
+      - BaselineDI: 基准可支配收入 ($)，用于归一化
+      - Unemployment_t: 失业率 [0, 1]
+      - Attn_{AltSports,t}: 替代体育关注度 [0, 1]（如 MLS、电竞等）
+      - δ: 替代竞争参数 (Table 1 输入)
+    
+    # 可修改：占位符实现
+    # 具体宏观经济序列由输入数据提供
+    
+    Args:
+        disp_income_ny: 纽约可支配收入 DispIncome_{NY,t}
+        baseline_di: 基准可支配收入 BaselineDI
+        unemployment: 失业率 Unemployment_t [0, 1]
+        attn_alt_sports: 替代体育关注度 Attn_{AltSports,t} [0, 1]
+        delta: 替代竞争参数 δ
+        
+    Returns:
+        M_macro: 宏观经济乘数 (通常在 [0.5, 1.5] 范围内)
+    """
+    # Eq. 20: 论文公式
+    income_ratio = disp_income_ny / baseline_di if baseline_di > 0 else 1.0
+    employment_factor = 1.0 - unemployment
+    competition_factor = 1.0 - delta * attn_alt_sports
+    
+    m_macro = income_ratio * employment_factor * competition_factor
+    
+    # 合理性检查
+    return float(np.clip(m_macro, 0.1, 2.0))
+
+
+def compute_star_revenue(
+    roster: Dict[str, PlayerState],
+    *,
+    beta_star: float = 2.0,  # $M per unit brand score
+    b_ref: float = 80.0,     # 参考品牌分数
+) -> float:
+    """
+    明星球员收入计算 (Eq. 21)
+    
+    LaTeX notation:
+      R_{star,t} = Σ_{i ∈ I_t} β_★ * (B_{i,t} / B_{ref})
+    
+    符号定义:
+      - β_★: 明星效应系数 ($M per brand unit)
+      - B_{i,t}: 球员 i 的品牌分数（Table 1 输入或从属性计算）
+      - B_{ref}: 参考品牌分数（如联盟平均明星品牌值）
+    
+    # 可修改：占位符实现
+    # B_{i,t} 使用 PPS 和经验的组合作为代理
+    
+    Args:
+        roster: 阵容字典
+        beta_star: 明星效应系数 β_★
+        b_ref: 参考品牌分数 B_{ref}
+        
+    Returns:
+        R_star: 明星收入 ($M/月)
+    """
+    # Eq. 21: 论文公式
+    r_star_annual = 0.0
+    
+    for player in roster.values():
+        # B_{i,t} 使用 PPS 和经验组合作为代理
+        # 可修改：如有明确品牌分数输入，应使用实际值
+        b_it = player.pps * 0.7 + player.experience * 3.0
+        r_star_annual += beta_star * (b_it / b_ref)
+    
+    # 转换为月度
+    return r_star_annual / 12
 
 
 def compute_gate_revenue(
@@ -34,7 +126,7 @@ def compute_gate_revenue(
     win_elasticity: float = 0.02,
 ) -> float:
     """
-    门票收入计算
+    门票收入计算 (Eq. 23)
     
     Gate_t = base * sat * satisfaction * price_effect * (1 + win_elasticity * wins)
     
@@ -73,7 +165,7 @@ def compute_merch_revenue(
     brand_elasticity: float = 0.0001,
 ) -> float:
     """
-    商品收入计算
+    商品收入计算 (Eq. 24)
     
     Merc_t = base * sat * price_effect * (1 + brand_elasticity * brand_value)
     
@@ -132,7 +224,7 @@ def compute_venue_revenue(
     food_base: float = 20.0,  # $M per season
 ) -> float:
     """
-    场馆收入计算（广告位、餐饮等）
+    场馆收入计算（广告位、餐饮等） (Eq. 25)
     
     Venue_t = n_ads * ad_revenue + food_base * p_food
     
@@ -155,33 +247,58 @@ def compute_total_revenue(
     state: State,
     decision: Decision,
     wins: float,
+    *,
+    m_macro: float = 1.0,
+    s_sat: Optional[float] = None,
 ) -> float:
     """
-    总收入计算
+    总收入计算 (Eq. 25)
     
-    Revenue_t = Gate_t + Merc_t + Spon_t + Venue_t + TV_t
+    LaTeX notation:
+      Rev_t = M_{macro,t} * S_{sat}(Wins_t) * (TV_t + Gate_t + Merc_t) + R_{star,t}
+    
+    符号定义:
+      - M_{macro,t}: 宏观经济乘数 (Eq. 20)
+      - S_{sat}(Wins_t): 胜场饱和度函数 (Eq. 22)
+      - TV_t: 电视转播收入（联盟分成）
+      - Gate_t: 门票收入 (Eq. 23)
+      - Merc_t: 商品收入 (Eq. 24)
+      - R_{star,t}: 明星球员收入 (Eq. 21)
+    
+    注意:
+      - 场馆收入 (Venue) 和赞助收入 (Sponsor) 是代码扩展，非论文原公式
+      - 这些扩展收入也受 M_macro * S_sat 调制以保持一致性
     
     Args:
         state: 当前状态
         decision: 当前决策
         wins: 预期胜场
+        m_macro: 宏观经济乘数 M_{macro,t}（默认 1.0，应由调用方提供）
+        s_sat: 饱和度 S_{sat,t}（若为 None，则从 state 获取）
         
     Returns:
         Revenue_t: 总收入 ($M/月)
     """
+    # 获取饱和度
+    if s_sat is None:
+        # 从市场状态获取，或使用默认值
+        s_sat = state.market.market_saturation
+    
+    # 计算基础收入组件
     gate = compute_gate_revenue(
         ticketing=decision.ticketing,
-        market_saturation=state.market.market_saturation,
+        market_saturation=1.0,  # 不在此处重复应用饱和度
         fan_satisfaction=state.market.fan_satisfaction,
         wins=wins,
     )
     
     merch = compute_merch_revenue(
         merch=decision.merch,
-        market_saturation=state.market.market_saturation,
+        market_saturation=1.0,  # 将在 Eq.25 调制中统一应用
         brand_value=state.market.brand_value,
     )
     
+    # 扩展收入（非论文原公式，保留向后兼容）
     sponsor = compute_sponsor_revenue(
         merch=decision.merch,
         tv_revenue=state.market.tv_revenue,
@@ -190,20 +307,27 @@ def compute_total_revenue(
     
     venue = compute_venue_revenue(
         venue=decision.venue,
-        market_saturation=state.market.market_saturation,
+        market_saturation=1.0,  # 统一在 Eq.25 应用
     )
     
     # TV 收入（联盟分成，按月）
     tv_monthly = state.market.tv_revenue / 12
     
-    return gate + merch + sponsor + venue + tv_monthly
+    # 明星收入 (Eq. 21) - 不受 M_macro * S_sat 调制
+    r_star = compute_star_revenue(state.roster)
+    
+    # Eq. 25: Rev_t = M_macro * S_sat * (TV + Gate + Merc + [扩展]) + R_star
+    base_revenue = tv_monthly + gate + merch + sponsor + venue
+    modulated_revenue = m_macro * s_sat * base_revenue
+    
+    return modulated_revenue + r_star
 
 
 def compute_salary_cost(
     roster: Dict[str, PlayerState],
 ) -> float:
     """
-    薪资成本计算
+    薪资成本计算 (Eq. 26)
     
     Salary_t = sum_i (Sal_i) / 12
     
@@ -225,7 +349,7 @@ def compute_operating_cost(
     per_player_cost: float = 0.5,  # $M per player per season
 ) -> float:
     """
-    运营成本计算
+    运营成本计算 (Eq. 27)
     
     OpCost_t = base_opex * b_maint + roster_size * per_player_cost
     
@@ -254,7 +378,7 @@ def compute_luxury_tax(
     repeater_multiplier: float = 1.0,
 ) -> float:
     """
-    奢侈税计算 (NBA CBA Rules)
+    奢侈税计算 (Eq. 26) (NBA CBA Rules)
     
     LuxTax_t = progressive_tax(total_salary - threshold)
     
@@ -302,7 +426,7 @@ def compute_total_cost(
     decision: Decision,
 ) -> float:
     """
-    总成本计算
+    总成本计算 (Eq. 29)
     
     Cost_t = Salary_t + OpCost_t + LuxTax_t + Interest_t
     

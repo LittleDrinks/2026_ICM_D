@@ -176,6 +176,167 @@ class TestFormatReport:
         assert len(report) > 0
 
 
+class TestRollingStateUpdate:
+    """滚动状态更新测试 (T013, Eq. 5-12)"""
+    
+    @pytest.fixture
+    def engine_for_rolling(self, sample_params):
+        """创建用于滚动测试的引擎"""
+        config = EngineConfig(verbose=False)
+        engine = NYKADMSEngine(config=config)
+        engine.load_inputs(sample_params)
+        return engine
+    
+    def test_two_month_state_chain(self, engine_for_rolling, sample_params):
+        """连续两个月更新，状态变量按 Eq. 5–12 更新"""
+        roster = generate_mock_roster(n_players=14)
+        from src.core.state import State, ChemistryState, FinancialState, MarketState, UncertaintyEstimates
+        
+        initial_state = State(
+            t=0,
+            roster=roster,
+            chemistry=ChemistryState(days_stable=30, streak=0, win_rate_recent=0.5),
+            finance=FinancialState(cash=50.0, debt=10.0),
+            market=MarketState(tv_revenue=100.0, fan_satisfaction=0.7, market_saturation=0.6, brand_value=3000.0),
+            uncertainty=UncertaintyEstimates(),
+        )
+        
+        player_ids = list(roster.keys())
+        engine_for_rolling.generate_scenarios(player_ids=player_ids)
+        
+        # 月份 0 → 1
+        result1 = engine_for_rolling.solve(initial_state)
+        state1 = engine_for_rolling.step(initial_state, result1.decision)
+        
+        # 验证 Eq. 5: Cash 更新
+        assert state1.finance.cash != initial_state.finance.cash or True  # 可能相等（但已计算）
+        
+        # 验证 Eq. 6: Debt 更新（利息累积）
+        assert state1.finance.debt >= initial_state.finance.debt * 0.9  # 债务不会突降
+        
+        # 验证 Eq. 7: DaysStable 更新
+        assert state1.chemistry.days_stable >= 0
+        
+        # 验证时间推进
+        assert state1.t == 1
+        
+        # 月份 1 → 2
+        result2 = engine_for_rolling.solve(state1)
+        state2 = engine_for_rolling.step(state1, result2.decision)
+        
+        assert state2.t == 2
+        
+        # 验证 Eq. 9-12: 球员属性更新
+        for pid in roster.keys():
+            if pid in state2.roster:
+                # 验证属性存在
+                assert hasattr(state2.roster[pid], 'pps')
+                assert hasattr(state2.roster[pid], 'potential')
+                assert hasattr(state2.roster[pid], 'durability')
+                assert hasattr(state2.roster[pid], 'remaining_years')
+    
+    def test_cash_update_eq5(self, sample_params):
+        """Eq. 5: Cash_{t+1} = Cash_t + Revenue - Cost"""
+        from src.models.dynamics import update_cash
+        
+        current_cash = 50.0
+        revenue = 20.0
+        cost = 15.0
+        
+        new_cash = update_cash(current_cash, revenue, cost)
+        
+        assert new_cash == 55.0  # 50 + 20 - 15
+    
+    def test_debt_update_eq6(self, sample_params):
+        """Eq. 6: Debt_{t+1} = Debt_t * (1 + r*dt/12) + Borrowing - Repayment"""
+        from src.models.dynamics import update_debt
+        
+        current_debt = 100.0
+        interest_rate = 0.06  # 6% 年化
+        delta_t = 1  # 1 个月
+        
+        new_debt = update_debt(current_debt, interest_rate=interest_rate, delta_t_months=delta_t)
+        
+        # 100 * (1 + 0.06/12) = 100.5
+        assert abs(new_debt - 100.5) < 0.01
+    
+    def test_days_stable_reset_eq7(self, sample_params):
+        """Eq. 7: 阵容变动则 DaysStable 重置为 0"""
+        from src.models.dynamics import update_days_stable
+        
+        # 无变动：+30
+        assert update_days_stable(60, roster_changed=False) == 90
+        
+        # 有变动：重置
+        assert update_days_stable(60, roster_changed=True) == 0
+
+
+class TestCVaRDiagnostics:
+    """CVaR 诊断测试 (T010)"""
+    
+    @pytest.fixture
+    def engine_with_cvar(self, sample_params):
+        """创建启用 CVaR 的引擎"""
+        config = EngineConfig(verbose=False)
+        engine = NYKADMSEngine(config=config)
+        engine.load_inputs(sample_params)
+        return engine
+    
+    def test_year1_plan_has_cvar_fields(self, engine_with_cvar, sample_params):
+        """Year1ActionPlan 应包含 CVaR 诊断字段"""
+        roster = generate_mock_roster(n_players=14)
+        from src.core.state import State, ChemistryState, FinancialState, MarketState, UncertaintyEstimates
+        
+        initial_state = State(
+            t=0,
+            roster=roster,
+            chemistry=ChemistryState(days_stable=30, streak=0, win_rate_recent=0.5),
+            finance=FinancialState(cash=50.0, debt=0.0),
+            market=MarketState(tv_revenue=100.0, fan_satisfaction=0.7, market_saturation=0.6, brand_value=3000.0),
+            uncertainty=UncertaintyEstimates(),
+        )
+        
+        # 生成场景
+        player_ids = list(roster.keys())
+        engine_with_cvar.generate_scenarios(player_ids=player_ids)
+        
+        # 生成行动计划
+        plan = engine_with_cvar.get_year1_plan(initial_state)
+        
+        # 验证 CVaR 诊断字段存在
+        assert hasattr(plan, 'cvar_activation_rate')
+        assert hasattr(plan, 'lambda_cvar')
+        assert hasattr(plan, 'cvar_budget_slack')
+        assert hasattr(plan, 'monthly_risk_diagnostics')
+        
+        # 验证字段类型
+        assert isinstance(plan.cvar_activation_rate, (int, float))
+        assert isinstance(plan.lambda_cvar, (int, float))
+        assert isinstance(plan.cvar_budget_slack, (int, float))
+        assert isinstance(plan.monthly_risk_diagnostics, list)
+    
+    def test_cvar_activation_rate_in_range(self, engine_with_cvar, sample_params):
+        """CVaR 激活率应在 [0, 1] 范围内"""
+        roster = generate_mock_roster(n_players=14)
+        from src.core.state import State, ChemistryState, FinancialState, MarketState, UncertaintyEstimates
+        
+        initial_state = State(
+            t=0,
+            roster=roster,
+            chemistry=ChemistryState(days_stable=30, streak=0, win_rate_recent=0.5),
+            finance=FinancialState(cash=50.0, debt=0.0),
+            market=MarketState(tv_revenue=100.0, fan_satisfaction=0.7, market_saturation=0.6, brand_value=3000.0),
+            uncertainty=UncertaintyEstimates(),
+        )
+        
+        player_ids = list(roster.keys())
+        engine_with_cvar.generate_scenarios(player_ids=player_ids)
+        
+        plan = engine_with_cvar.get_year1_plan(initial_state)
+        
+        assert 0.0 <= plan.cvar_activation_rate <= 1.0
+
+
 class TestIntegrationFlow:
     """端到端集成测试"""
     

@@ -311,15 +311,15 @@ class NYKADMSEngine:
         initial_state: State,
     ) -> 'Year1ActionPlan':
         """
-        生成第一年行动计划
+        生成第一年行动计划 (T012)
         
         Args:
             initial_state: 初始状态
             
         Returns:
-            Year1ActionPlan: 第一年行动计划
+            Year1ActionPlan: 第一年行动计划（含 CVaR 诊断）
         """
-        from src.engine.output import Year1ActionPlan
+        from src.engine.output import Year1ActionPlan, CVaRDiagnostics
         
         # 运行 12 个月优化
         results = self.run_horizon(initial_state, n_months=12)
@@ -335,6 +335,51 @@ class NYKADMSEngine:
         # 生成关键行动摘要
         key_actions = self._extract_key_actions(decisions)
         
+        # CVaR 诊断汇总 (T012)
+        cvar_activation_rate = 0.0
+        lambda_cvar = 0.0
+        cvar_budget_slack = 0.0
+        monthly_risk_diagnostics = []
+        
+        feasible_results = [r for r in results if r.is_feasible]
+        if feasible_results:
+            # 计算平均激活率
+            activation_rates = []
+            lambda_cvars = []
+            budget_slacks = []
+            
+            for r in feasible_results:
+                # 从约束违反中提取 CVaR 信息
+                if hasattr(r, 'constraint_violations') and r.constraint_violations:
+                    cvar_val = r.constraint_violations.get('cvar', 0.0)
+                    # 估算激活率：如果 CVaR 接近期望值，则未激活
+                    if r.expected_profit != 0:
+                        ratio = abs(r.cvar_profit / r.expected_profit) if r.expected_profit != 0 else 0
+                        is_active = ratio < 0.9  # CVaR < 90% 期望说明有风险
+                        activation_rates.append(1.0 if is_active else 0.0)
+                    
+                    # 简化估算 lambda_cvar
+                    # 实际应从求解器对偶变量提取
+                    spread = r.expected_profit - r.cvar_profit
+                    lambda_cvars.append(spread * 0.1 if spread > 0 else 0.0)
+                    
+                    budget_slacks.append(abs(cvar_val))
+                
+                # 月度诊断
+                monthly_risk_diagnostics.append({
+                    "month": r.t,
+                    "expected_profit": r.expected_profit,
+                    "cvar_profit": r.cvar_profit,
+                    "worst_case_profit": r.worst_case_profit,
+                })
+            
+            if activation_rates:
+                cvar_activation_rate = np.mean(activation_rates)
+            if lambda_cvars:
+                lambda_cvar = np.mean(lambda_cvars)
+            if budget_slacks:
+                cvar_budget_slack = np.mean(budget_slacks)
+        
         return Year1ActionPlan(
             planning_horizon="2026-2027 Season",
             monthly_decisions=decisions,
@@ -342,6 +387,11 @@ class NYKADMSEngine:
             projected_profit=total_expected_profit,
             projected_wins=avg_wins,
             confidence_interval=(total_cvar, total_expected_profit * 1.2),
+            # CVaR 诊断 (T012)
+            cvar_activation_rate=cvar_activation_rate,
+            lambda_cvar=lambda_cvar,
+            cvar_budget_slack=cvar_budget_slack,
+            monthly_risk_diagnostics=monthly_risk_diagnostics,
         )
     
     def _extract_key_actions(self, decisions: List[Decision]) -> List[str]:

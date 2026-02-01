@@ -10,16 +10,16 @@
 
 | 公式 | 描述 | 实现位置 |
 |------|------|----------|
-| Eq. 1 | 球队实力 → 胜场 | `src/models/performance.py` |
-| Eq. 2 | 球员 PPS 计算 | `src/models/performance.py` |
-| Eq. 3 | 潜力衰减模型 | `src/models/performance.py` |
-| Eq. 4 | 原始球队实力 | `src/models/performance.py` |
-| Eq. 5 | 化学反应因子 | `src/models/performance.py` |
-| Eq. 6 | DRO 伤病调整 | `src/models/performance.py` |
-| Eq. 7 | 调整后球队实力 | `src/models/performance.py` |
-| Eq. 8-15 | 状态动态方程 | `src/models/dynamics.py` |
-| Eq. 16 | Moment-Based 模糊集 | `src/scenarios/ambiguity.py` |
-| Eq. 17-18 | CVaR 约束 | `src/solver/constraints.py` |
+| Eq. 1 | 权重校准 | `src/solver/calibration.py` |
+| Eq. 2 | 竞争力下限 | `src/solver/objective.py` |
+| Eq. 3 | 胜场映射 | `src/models/performance.py` |
+| Eq. 4 | 状态向量定义 | `src/core/state.py` |
+| Eq. 5-12 | 状态动态方程 | `src/models/dynamics.py` |
+| Eq. 13-19 | 绩效模型 | `src/models/performance.py` |
+| Eq. 20-29 | 财务模型 | `src/models/finance.py` |
+| Eq. 30 | 目标函数 | `src/solver/objective.py` |
+| Eq. 31 | Moment-Based 模糊集 | `src/scenarios/ambiguity.py` |
+| Eq. 32-33 | CVaR 约束 | `src/solver/constraints.py` |
 
 ### 功能需求
 
@@ -42,15 +42,15 @@ main/
 │   │   ├── state.py    # 状态向量
 │   │   └── params.py   # 输入参数
 │   ├── models/         # 数学模型
-│   │   ├── performance.py  # Eq. 1-7
-│   │   ├── dynamics.py     # Eq. 8-15
+│   │   ├── performance.py  # Eq. 13-19
+│   │   ├── dynamics.py     # Eq. 5-12
 │   │   ├── finance.py      # 财务模型
 │   │   └── functions.py    # 可修改函数
 │   ├── scenarios/      # 场景和不确定性
-│   │   ├── ambiguity.py    # Eq. 16 模糊集
+│   │   ├── ambiguity.py    # Eq. 31 模糊集
 │   │   └── generator.py    # 场景生成
 │   ├── solver/         # 求解器
-│   │   ├── constraints.py  # Eq. 17-18, FR-F
+│   │   ├── constraints.py  # Eq. 32-33, FR-F
 │   │   ├── objective.py    # 目标函数
 │   │   └── bundle.py       # Proximal Bundle 方法
 │   ├── engine/         # 主引擎

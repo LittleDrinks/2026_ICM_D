@@ -338,3 +338,150 @@ def generate_stress_scenarios(
         omega_id += 1
     
     return ScenarioSet(scenarios=scenarios)
+
+
+# =============================================================================
+# DRO 支持函数 (T009)
+# =============================================================================
+
+def generate_dro_scenarios(
+    n_scenarios: int,
+    player_ids: List[str],
+    ambiguity_set: 'MomentAmbiguitySet' = None,
+    seed: Optional[int] = None,
+    *,
+    use_worst_case: bool = True,
+    confidence_level: float = 0.95,
+) -> ScenarioSet:
+    """
+    生成支持 DRO 的场景集 (T009)
+    
+    如果提供模糊集，使用最坏情况分布参数生成场景。
+    否则使用标准场景生成并估计模糊集参数。
+    
+    Args:
+        n_scenarios: 场景数量
+        player_ids: 球员 ID 列表
+        ambiguity_set: 模糊集（可选）
+        seed: 随机种子
+        use_worst_case: 是否使用最坏情况分布
+        confidence_level: 置信水平
+        
+    Returns:
+        ScenarioSet: 生成的场景集
+    """
+    if seed is not None:
+        np.random.seed(seed)
+    
+    if ambiguity_set is None:
+        # 使用默认场景生成
+        return generate_scenarios(n_scenarios, player_ids, seed)
+    
+    # 从模糊集采样
+    if use_worst_case:
+        # 使用最坏情况参数
+        mu = ambiguity_set.get_worst_case_mean(np.ones(ambiguity_set.dim))
+        sigma = ambiguity_set.get_worst_case_std(risk_averse=True)
+    else:
+        # 使用中心参数
+        mu = ambiguity_set.mu_hat
+        sigma = ambiguity_set.sigma_hat
+    
+    scenarios = []
+    uniform_prob = 1.0 / n_scenarios
+    
+    for omega_id in range(n_scenarios):
+        # 从指定分布采样
+        sample = np.random.normal(mu, sigma)
+        
+        # 解析采样结果为场景参数
+        # 假设前 len(player_ids) 个维度是伤病率
+        n_players = len(player_ids)
+        injury_sample = sample[:n_players] if len(sample) >= n_players else np.random.exponential(0.05, n_players)
+        
+        injury_rates = {pid: max(0, min(1, abs(injury_sample[i]))) 
+                       for i, pid in enumerate(player_ids)}
+        injury_severity = {pid: np.random.beta(2, 5) for pid in player_ids}
+        
+        # 宏观冲击
+        macro_idx = n_players
+        macro_shock = sample[macro_idx] if len(sample) > macro_idx else np.random.normal(0, 0.1)
+        macro_shock = np.clip(macro_shock, -0.3, 0.3)
+        
+        # 其他参数
+        rookie_growth = np.random.lognormal(0, 0.2)
+        rookie_growth = np.clip(rookie_growth, 0.5, 1.5)
+        
+        demand_shock = np.random.normal(1.0, 0.1)
+        demand_shock = np.clip(demand_shock, 0.7, 1.3)
+        
+        scenario = ScenarioParameters(
+            omega_id=omega_id,
+            probability=uniform_prob,
+            injury_rates=injury_rates,
+            injury_severity=injury_severity,
+            macro_shock=macro_shock,
+            rookie_growth=rookie_growth,
+            demand_shock=demand_shock,
+        )
+        scenarios.append(scenario)
+    
+    return ScenarioSet(scenarios=scenarios)
+
+
+def estimate_ambiguity_set_from_scenarios(
+    scenario_set: ScenarioSet,
+    player_ids: List[str],
+    confidence_level: float = 0.95,
+) -> 'MomentAmbiguitySet':
+    """
+    从场景集估计模糊集参数 (T009)
+    
+    Args:
+        scenario_set: 场景集
+        player_ids: 球员 ID 列表
+        confidence_level: 置信水平
+        
+    Returns:
+        MomentAmbiguitySet: 估计的模糊集
+    """
+    from src.scenarios.ambiguity import MomentAmbiguitySet, compute_ambiguity_radius
+    
+    n_scenarios = scenario_set.size
+    n_players = len(player_ids)
+    
+    # 收集场景数据
+    injury_data = np.zeros((n_scenarios, n_players))
+    macro_data = np.zeros(n_scenarios)
+    
+    for i, scenario in enumerate(scenario_set):
+        for j, pid in enumerate(player_ids):
+            injury_data[i, j] = scenario.injury_rates.get(pid, 0.05)
+        macro_data[i] = scenario.macro_shock
+    
+    # 合并所有随机变量
+    all_data = np.column_stack([injury_data, macro_data.reshape(-1, 1)])
+    
+    # 计算样本统计量
+    mu_hat = np.mean(all_data, axis=0)
+    sigma_hat = np.std(all_data, axis=0, ddof=1)
+    
+    # 计算置信半径
+    rho_mu_list = []
+    rho_sigma_list = []
+    
+    for j in range(all_data.shape[1]):
+        rho_mu, rho_sigma = compute_ambiguity_radius(
+            sample_size=n_scenarios,
+            confidence_level=confidence_level,
+            sample_std=sigma_hat[j] if sigma_hat[j] > 0 else 0.1,
+        )
+        rho_mu_list.append(rho_mu)
+        rho_sigma_list.append(rho_sigma)
+    
+    return MomentAmbiguitySet(
+        mu_hat=mu_hat,
+        sigma_hat=sigma_hat,
+        rho_mu=np.array(rho_mu_list),
+        rho_sigma=np.array(rho_sigma_list),
+    )

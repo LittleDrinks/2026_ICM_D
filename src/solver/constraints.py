@@ -1,25 +1,97 @@
 """
-约束函数: Eq. 17-18 和 FR-F01~F09
+约束函数: Eq. 37-38 和 其他约束
 
 论文章节: Section 5.3 (Constraints)
 
 公式映射:
-- Eq. 17: cvar_main_constraint() - CVaR 主约束
-- Eq. 18: cvar_aux_constraint() - CVaR 辅助约束
-- FR-F01: salary_cap_constraint() - 工资帽约束
-- FR-F02: roster_size_constraint() - 阵容大小约束
-- FR-F03: competitiveness_constraint() - 竞争力约束
-- FR-F04: debt_constraint() - 债务约束
-- FR-F06: trade_rules_constraint() - 交易规则约束
+- Eq. 37: cvar_main_constraint() - CVaR 主约束
+- Eq. 38: cvar_aux_constraint() - CVaR 辅助约束
+- Eq. 28: cvar_budget_constraint() - CVaR 预算硬约束 (T003)
+- Eq. 35: salary_cap_constraint() - 工资帽约束
+- Eq. 36: roster_size_constraint() - 阵容大小约束
+- Eq. 30: competitiveness_constraint() - 竞争力约束
+- debt_constraint() - 债务约束
+- trade_rules_constraint() - 交易规则约束
 """
 
-from typing import List, Dict, Tuple, Optional
+from dataclasses import dataclass, field
+from typing import List, Dict, Tuple, Optional, Any
 import numpy as np
 
 from src.core.state import State
 from src.core.types import Decision
 from src.core.params import FixedParameters
 from src.scenarios.generator import ScenarioSet
+
+
+@dataclass
+class CVaRConstraintResult:
+    """
+    CVaR 约束计算结果 (T003)
+    
+    Attributes:
+        cvar_value: CVaR 值
+        var_value: VaR 值
+        zeta: CVaR 辅助变量 ζ
+        nu_scenarios: 各场景的辅助变量 ν_ω
+        budget_slack: 预算裕度 (预算 - 实际 CVaR)
+        is_active: 约束是否激活 (binding)
+        activation_rate: 激活率 (激活场景占比)
+    """
+    cvar_value: float
+    var_value: float
+    zeta: float = 0.0
+    nu_scenarios: np.ndarray = field(default_factory=lambda: np.array([]))
+    budget_slack: float = 0.0
+    is_active: bool = False
+    activation_rate: float = 0.0
+    
+    def __post_init__(self):
+        if isinstance(self.nu_scenarios, list):
+            self.nu_scenarios = np.array(self.nu_scenarios)
+
+
+@dataclass
+class ConstraintDualInfo:
+    """
+    约束对偶信息 (T003)
+    
+    用于输出论文要求的 λ_CVaR 等影子价格。
+    
+    Attributes:
+        lambda_cvar: CVaR 预算约束的影子价格 (Eq. 28)
+        lambda_salary_cap: 工资帽约束的影子价格
+        lambda_competitiveness: 竞争力约束的影子价格
+        lambda_debt: 债务约束的影子价格
+        lambda_liquidity: 流动性约束的影子价格
+        lambda_dscr: DSCR 约束的影子价格
+        lambda_roster_min: 阵容下限约束的影子价格
+        lambda_roster_max: 阵容上限约束的影子价格
+        lambda_apron: 硬上限约束的影子价格
+    """
+    lambda_cvar: float = 0.0
+    lambda_salary_cap: float = 0.0
+    lambda_competitiveness: float = 0.0
+    lambda_debt: float = 0.0
+    lambda_liquidity: float = 0.0
+    lambda_dscr: float = 0.0
+    lambda_roster_min: float = 0.0
+    lambda_roster_max: float = 0.0
+    lambda_apron: float = 0.0
+    
+    def to_dict(self) -> Dict[str, float]:
+        """转换为字典"""
+        return {
+            "lambda_cvar": self.lambda_cvar,
+            "lambda_salary_cap": self.lambda_salary_cap,
+            "lambda_competitiveness": self.lambda_competitiveness,
+            "lambda_debt": self.lambda_debt,
+            "lambda_liquidity": self.lambda_liquidity,
+            "lambda_dscr": self.lambda_dscr,
+            "lambda_roster_min": self.lambda_roster_min,
+            "lambda_roster_max": self.lambda_roster_max,
+            "lambda_apron": self.lambda_apron,
+        }
 
 
 def cvar_main_constraint(
@@ -29,7 +101,7 @@ def cvar_main_constraint(
     alpha: float = 0.95,
 ) -> np.ndarray:
     """
-    CVaR 主约束 (Eq. 17)
+    CVaR 主约束 (Eq. 37)
     
     CVaR_alpha(Profit) = nu + (1/(1-alpha)) * E[z_omega]
     
@@ -57,7 +129,7 @@ def cvar_aux_constraint(
     z_scenarios: np.ndarray,
 ) -> np.ndarray:
     """
-    CVaR 辅助约束 (Eq. 18)
+    CVaR 辅助约束 (Eq. 38)
     
     z_omega >= 0 对所有 omega
     
@@ -70,6 +142,78 @@ def cvar_aux_constraint(
     # 约束: z_omega >= 0
     # 转换为 <= 形式: -z_omega <= 0
     return -z_scenarios
+
+
+def cvar_budget_constraint(
+    profit_scenarios: np.ndarray,
+    probabilities: np.ndarray,
+    salary_scenarios: np.ndarray,
+    durability_scenarios: np.ndarray,
+    alpha: float = 0.95,
+    eta: float = 0.25,
+    cap: float = 140.0,
+    tau: float = 0.5,
+) -> CVaRConstraintResult:
+    """
+    CVaR 预算硬约束 (Eq. 28-29) - T003/T006
+    
+    论文公式:
+    ζ_t + (1/(1-α)|Ω|) Σ_ω ν_t^ω ≤ η · Cap_t  (Eq. 28)
+    ν_t^ω ≥ (Σ_i Sal_i · I(Dur_i^ω < τ)) - ζ_t  (Eq. 29)
+    ν_t^ω ≥ 0
+    
+    Args:
+        profit_scenarios: 各场景利润 [n_scenarios]
+        probabilities: 各场景概率 [n_scenarios]
+        salary_scenarios: 各场景薪资损失 [n_scenarios] (受伤球员薪资)
+        durability_scenarios: 各场景耐久性 [n_scenarios, n_players]
+        alpha: CVaR 置信水平
+        eta: 风险预算比例
+        cap: 工资帽 ($M)
+        tau: 耐久性阈值
+        
+    Returns:
+        CVaRConstraintResult: CVaR 约束计算结果
+    """
+    n_scenarios = len(profit_scenarios)
+    
+    # 计算每个场景的薪资损失 (伤病球员薪资)
+    # salary_scenarios 已经是计算好的薪资损失
+    
+    # 计算 CVaR
+    cvar, var = cvar_value(profit_scenarios, probabilities, alpha)
+    
+    # CVaR 辅助变量
+    zeta = var  # ζ = VaR
+    
+    # ν_ω = max(0, loss_ω - ζ)
+    nu_scenarios = np.maximum(0, salary_scenarios - zeta)
+    
+    # CVaR 预算
+    budget = eta * cap
+    
+    # 实际 CVaR 值
+    cvar_actual = zeta + (1 / ((1 - alpha) * n_scenarios)) * np.sum(nu_scenarios)
+    
+    # 预算裕度
+    budget_slack = budget - cvar_actual
+    
+    # 激活率 (有多少场景的 ν_ω > 0)
+    n_active = np.sum(nu_scenarios > 1e-6)
+    activation_rate = n_active / n_scenarios
+    
+    # 约束是否激活 (binding): 裕度接近 0
+    is_active = budget_slack < 1e-4
+    
+    return CVaRConstraintResult(
+        cvar_value=cvar,
+        var_value=var,
+        zeta=zeta,
+        nu_scenarios=nu_scenarios,
+        budget_slack=budget_slack,
+        is_active=is_active,
+        activation_rate=activation_rate,
+    )
 
 
 def cvar_value(
@@ -124,7 +268,7 @@ def salary_cap_constraint(
     salary_cap: float,
 ) -> float:
     """
-    工资帽约束 (FR-F01)
+    工资帽约束 (Eq. 35)
     
     TotalSalary <= Cap (软约束，超过触发奢侈税)
     
@@ -145,8 +289,8 @@ def roster_size_constraint(
     min_size: int = 14,
     max_size: int = 15,
 ) -> Tuple[float, float]:
-    """
-    阵容大小约束 (FR-F02)
+    r"""
+    阵容大小约束 (Eq. 36)
     
     论文原文: 14 \leq |\mathcal{I}_t| \leq 15
     
@@ -168,7 +312,7 @@ def debt_constraint(
     max_debt: float,
 ) -> float:
     """
-    债务约束 (FR-F04)
+    债务约束
     
     Debt_t <= D_max
     
@@ -189,7 +333,7 @@ def competitiveness_constraint(
     t0: int,
 ) -> float:
     """
-    竞争力约束 (FR-F03)
+    竞争力约束 (Eq. 30)
     
     S_t >= S_min 对于 t <= T0
     
@@ -216,7 +360,7 @@ def trade_rules_constraint(
     stepien_limit: int = 2,
 ) -> float:
     """
-    交易规则约束 (FR-F06)
+    交易规则约束
     
     实施 Stepien Rule 等交易限制。
     
@@ -362,3 +506,257 @@ def check_feasibility(
             violated.append(f"{name}: {violation:.6f}")
     
     return len(violated) == 0, violated
+
+
+# =============================================================================
+# CVXPY 约束表达式构建函数 (T003, T006, T007)
+# =============================================================================
+
+try:
+    import cvxpy as cp
+    CVXPY_AVAILABLE = True
+except ImportError:
+    CVXPY_AVAILABLE = False
+    cp = None
+
+
+def build_cvar_budget_constraints_cvxpy(
+    zeta: 'cp.Variable',
+    nu: 'cp.Variable',
+    salary_loss_scenarios: np.ndarray,
+    cap: float,
+    alpha: float = 0.95,
+    eta: float = 0.25,
+) -> Tuple[List, str]:
+    """
+    构建 CVaR 预算硬约束的 CVXPY 表达式 (Eq. 28-29)
+    
+    主约束 (Eq. 28):
+        ζ + (1/((1-α)|Ω|)) * Σ_ω ν_ω ≤ η * Cap
+    
+    辅助约束 (Eq. 29):
+        ν_ω ≥ L_ω - ζ  (∀ω)
+        ν_ω ≥ 0        (∀ω)
+    
+    Args:
+        zeta: CVaR 辅助变量 ζ (标量)
+        nu: 各场景辅助变量 ν_ω (向量, 长度 = |Ω|)
+        salary_loss_scenarios: 各场景的薪资损失 L_ω
+        cap: 工资帽
+        alpha: CVaR 置信水平
+        eta: 风险预算比例
+        
+    Returns:
+        (constraints, constraint_name): CVXPY 约束列表和主约束名称
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required for building CVaR constraints")
+    
+    n_scenarios = len(salary_loss_scenarios)
+    budget = eta * cap
+    
+    constraints = []
+    
+    # 主约束 (Eq. 28): ζ + (1/((1-α)|Ω|)) * Σ_ω ν_ω ≤ η * Cap
+    cvar_expr = zeta + (1.0 / ((1 - alpha) * n_scenarios)) * cp.sum(nu)
+    main_constraint = cvar_expr <= budget
+    constraints.append(main_constraint)
+    
+    # 辅助约束 (Eq. 29): ν_ω ≥ L_ω - ζ
+    for omega in range(n_scenarios):
+        constraints.append(nu[omega] >= salary_loss_scenarios[omega] - zeta)
+    
+    # 非负约束: ν_ω ≥ 0
+    constraints.append(nu >= 0)
+    
+    return constraints, "cvar_budget"
+
+
+def build_liquidity_constraint_cvxpy(
+    cash: 'cp.Variable',
+    min_cash: float,
+) -> Tuple[List, str]:
+    """
+    构建流动性约束的 CVXPY 表达式
+    
+    Cash_t ≥ Cash_min
+    
+    Args:
+        cash: 现金变量
+        min_cash: 最低现金要求
+        
+    Returns:
+        (constraints, constraint_name): CVXPY 约束列表和约束名称
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    constraints = [cash >= min_cash]
+    return constraints, "liquidity"
+
+
+def build_dscr_constraint_cvxpy(
+    ebitda: 'cp.Variable',
+    debt_service: float,
+    min_dscr: float = 1.2,
+) -> Tuple[List, str]:
+    """
+    构建偿债覆盖率 (DSCR) 约束的 CVXPY 表达式
+    
+    EBITDA / DebtService ≥ min_dscr
+    等价于: EBITDA ≥ min_dscr * DebtService
+    
+    Args:
+        ebitda: EBITDA 变量
+        debt_service: 债务服务金额
+        min_dscr: 最低 DSCR
+        
+    Returns:
+        (constraints, constraint_name): CVXPY 约束列表和约束名称
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    constraints = [ebitda >= min_dscr * debt_service]
+    return constraints, "dscr"
+
+
+def build_roster_constraints_cvxpy(
+    roster_size: 'cp.Variable',
+    min_size: int = 14,
+    max_size: int = 15,
+) -> Tuple[List, str]:
+    """
+    构建阵容大小约束的 CVXPY 表达式 (Eq. 36)
+    
+    14 ≤ |I_t| ≤ 15
+    
+    Args:
+        roster_size: 阵容大小变量
+        min_size: 最小阵容
+        max_size: 最大阵容
+        
+    Returns:
+        (constraints, constraint_name): CVXPY 约束列表和约束名称
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    constraints = [
+        roster_size >= min_size,
+        roster_size <= max_size,
+    ]
+    return constraints, "roster_size"
+
+
+def build_salary_cap_constraints_cvxpy(
+    total_salary: 'cp.Variable',
+    cap: float,
+    apron: float,
+) -> Tuple[List, str]:
+    """
+    构建工资帽和硬上限约束的 CVXPY 表达式 (Eq. 35)
+    
+    TotalSalary ≤ Apron (硬上限)
+    
+    注: 软约束 (工资帽超出触发奢侈税) 在目标函数中处理
+    
+    Args:
+        total_salary: 总薪资变量
+        cap: 工资帽
+        apron: 硬上限
+        
+    Returns:
+        (constraints, constraint_name): CVXPY 约束列表和约束名称
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    constraints = [total_salary <= apron]
+    return constraints, "salary_apron"
+
+
+def build_competitiveness_constraint_cvxpy(
+    s_sat: 'cp.Variable',
+    s_min: float,
+    t: int,
+    t0: int,
+) -> Tuple[List, str]:
+    """
+    构建竞争力约束的 CVXPY 表达式 (Eq. 30)
+    
+    S_sat,t ≥ S_min  对于 t ≤ T0
+    
+    Args:
+        s_sat: 饱和度变量
+        s_min: 最低竞争力阈值
+        t: 当前时间
+        t0: 竞争力窗口
+        
+    Returns:
+        (constraints, constraint_name): CVXPY 约束列表和约束名称
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    constraints = []
+    if t <= t0:
+        constraints = [s_sat >= s_min]
+    return constraints, "competitiveness"
+
+
+def extract_dual_variables(
+    problem: 'cp.Problem',
+    constraint_map: Dict[str, Any],
+) -> ConstraintDualInfo:
+    """
+    提取 CVXPY 问题的对偶变量 (影子价格)
+    
+    Args:
+        problem: 已求解的 CVXPY 问题
+        constraint_map: 约束名称到约束对象的映射
+        
+    Returns:
+        ConstraintDualInfo: 对偶变量信息
+    """
+    dual_info = ConstraintDualInfo()
+    
+    for name, constraint in constraint_map.items():
+        if constraint is None:
+            continue
+        
+        try:
+            dual_value = constraint.dual_value
+            if dual_value is None:
+                continue
+            
+            # 处理向量约束
+            if isinstance(dual_value, np.ndarray):
+                dual_value = float(np.sum(np.abs(dual_value)))
+            else:
+                dual_value = float(abs(dual_value))
+            
+            # 分配到对应字段
+            if "cvar" in name:
+                dual_info.lambda_cvar = dual_value
+            elif "salary" in name or "cap" in name:
+                dual_info.lambda_salary_cap = dual_value
+            elif "competitive" in name:
+                dual_info.lambda_competitiveness = dual_value
+            elif "debt" in name:
+                dual_info.lambda_debt = dual_value
+            elif "liquid" in name:
+                dual_info.lambda_liquidity = dual_value
+            elif "dscr" in name:
+                dual_info.lambda_dscr = dual_value
+            elif "roster_min" in name:
+                dual_info.lambda_roster_min = dual_value
+            elif "roster_max" in name:
+                dual_info.lambda_roster_max = dual_value
+            elif "apron" in name:
+                dual_info.lambda_apron = dual_value
+                
+        except Exception:
+            pass
+    
+    return dual_info

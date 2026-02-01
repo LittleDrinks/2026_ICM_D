@@ -1,16 +1,16 @@
 """
-绩效模型: Eq. 1-7
+绩效模型: Eq. 3, 13-17, 19
 
-论文章节: Section 3.1 (Performance Metrics)
+论文章节: Section 3.2 (Performance Metrics)
 
 公式映射:
-- Eq. 1: wins_from_strength() - 胜场映射
-- Eq. 2: compute_pps() - Player Performance Score
-- Eq. 3: compute_potential() - 潜力系数
-- Eq. 4: compute_ts_raw() - 团队原始强度
-- Eq. 5: compute_chemistry() - 化学反应系数
-- Eq. 6: compute_injury_dro() - DRO 伤病系数
-- Eq. 7: compute_staff_effect(), compute_ts_adj() - 教练效应与调整强度
+- Eq. 3: wins_from_strength() - 胜场映射
+- Eq. 13: compute_pps() - Player Performance Score
+- Eq. 14: compute_potential() - 潜力系数
+- Eq. 15: compute_ts_raw() - 团队原始强度
+- Eq. 16: compute_chemistry() - 化学反应系数
+- Eq. 17: compute_injury_dro() - DRO 伤病系数
+- Eq. 19: compute_staff_effect(), compute_ts_adj() - 教练效应与调整强度
 """
 
 from typing import Dict, List, Optional
@@ -27,7 +27,7 @@ def compute_pps(
     weights: Optional[Dict[str, float]] = None,
 ) -> float:
     """
-    计算 Player Performance Score (Eq. 2)
+    计算 Player Performance Score (Eq. 13)
     
     论文公式: PPS_i,t = w_O * O_i,t + w_I * I_i,t + w_P * P_i,t + w_D * D_i,t
                       + w_R * R_i,t + w_A * A_i,t + w_B * B_i,t
@@ -75,7 +75,7 @@ def compute_pps(
             'B': base * 0.7 + player.experience * 2,  # 经验增加品牌价值
         }
     
-    # Eq. 2: 加权求和
+    # Eq. 13: 加权求和
     pps = (
         weights['w_O'] * attributes.get('O', 50) +
         weights['w_I'] * attributes.get('I', 50) +
@@ -99,7 +99,7 @@ def compute_potential(
     pps_max: float = 100.0,
 ) -> float:
     """
-    计算潜力系数 (Eq. 3)
+    计算潜力系数 (Eq. 14)
     
     论文公式: Pot_i,t = 100 * [(1 - lambda_i) * PPS_i,t 
                               + lambda_i * clip(PPS_i,t + Delta_i / 99)] * I_dur,i,t
@@ -126,7 +126,7 @@ def compute_potential(
     # 归一化 PPS 到 [0, 1]
     pps_norm = pps / pps_max
     
-    # Eq. 3: 论文公式（使用归一化的 PPS）
+    # Eq. 14: 论文公式（使用归一化的 PPS）
     # 当前能力部分
     current_ability = (1 - lambda_i) * pps_norm
     
@@ -145,7 +145,7 @@ def compute_ts_raw(
     expected_minutes: Optional[Dict[str, float]] = None,
 ) -> float:
     """
-    计算团队原始强度 (Eq. 4)
+    计算团队原始强度 (Eq. 15)
     
     论文公式: TS_raw,t = sum_i (E[Min_i,t] / 48) * PPS_i,t
     
@@ -182,7 +182,7 @@ def compute_ts_raw(
             else:
                 expected_minutes[player.player_id] = 0
     
-    # Eq. 4: 分钟加权 PPS 求和
+    # Eq. 15: 分钟加权 PPS 求和
     ts_raw = 0.0
     for player_id, player in roster.items():
         minutes = expected_minutes.get(player_id, 20.0)  # 默认 20 分钟
@@ -199,7 +199,7 @@ def compute_chemistry(
     gamma_2: float = 0.05,
 ) -> float:
     """
-    计算化学反应系数 (Eq. 5)
+    计算化学反应系数 (Eq. 16)
     
     论文公式: C_chem,t = 1 + gamma_1 * Streak_t + gamma_2 * ln(DaysStable_t + e)
     
@@ -218,7 +218,7 @@ def compute_chemistry(
     Returns:
         C_chem: 化学反应系数
     """
-    # Eq. 5: 论文公式
+    # Eq. 16: 论文公式
     # 连胜/连败效应
     streak_effect = gamma_1 * chemistry.streak
     
@@ -237,20 +237,22 @@ def compute_injury_dro(
     scenario_injury_rates: Optional[Dict[str, float]] = None,
     *,
     kappa: float = 0.1,
+    ambiguity_set: Optional['MomentAmbiguitySet'] = None,
 ) -> float:
     """
-    计算 DRO 伤病系数 (Eq. 6)
+    计算 DRO 伤病系数 (Eq. 17, T018)
     
     L_inj,t = sum_i (injury_rate_i * injury_severity_i * importance_i)
     DRO_inj = g(L_inj,t) = exp(-kappa * L_inj,t)
     
-    # 可修改：占位符实现
-    # 使用指数衰减模型
+    当提供 ambiguity_set 时，使用 DRO 最坏情况期望：
+    DRO_inj = E^*[g(L_inj,t)] = min_{P ∈ P_t} E_P[exp(-kappa * L_inj,t)]
     
     Args:
         roster: 阵容字典
         scenario_injury_rates: 场景伤病概率 {player_id: rate}
         kappa: 衰减参数
+        ambiguity_set: 矩基模糊集（可选，启用 DRO）
         
     Returns:
         DRO_inj: DRO 伤病乘数 (0, 1]
@@ -261,7 +263,9 @@ def compute_injury_dro(
     if scenario_injury_rates is None:
         scenario_injury_rates = {}
     
+    # 计算基础伤病损失
     total_loss = 0.0
+    player_losses = []
     
     for player_id, player in roster.items():
         # 伤病概率（来自场景或当前状态）
@@ -273,7 +277,28 @@ def compute_injury_dro(
         # 重要性（基于薪资/PPS）
         importance = player.pps / 100.0
         
-        total_loss += injury_rate * severity * importance
+        loss = injury_rate * severity * importance
+        total_loss += loss
+        player_losses.append(loss)
+    
+    # 如果提供模糊集，使用 DRO 最坏情况 (T018)
+    if ambiguity_set is not None:
+        try:
+            # 定义损失函数: g(ξ) = exp(-kappa * L(ξ))
+            def loss_function(xi):
+                perturbed_losses = np.array(player_losses) * (1 + xi[:len(player_losses)])
+                perturbed_total = np.sum(perturbed_losses)
+                return np.exp(-kappa * perturbed_total)
+            
+            # 计算最坏情况期望
+            worst_exp, _, _ = ambiguity_set.worst_case_expectation(
+                g=loss_function,
+                n_samples=500,
+                maximize=False,
+            )
+            return float(np.clip(worst_exp, 0.01, 1.0))
+        except Exception:
+            pass
     
     # g(L) = exp(-kappa * L)
     return float(np.exp(-kappa * total_loss))
@@ -287,7 +312,7 @@ def compute_staff_effect(
     e_staff: float = 10.0,
 ) -> float:
     """
-    计算教练/员工效应 (Eq. 7)
+    计算教练/员工效应 (Eq. 19)
     
     论文公式: E_effect,t = (CoachScore * WinRate_recent,t) + alpha_s * ln(E_staff,t)
     
@@ -306,7 +331,7 @@ def compute_staff_effect(
     Returns:
         E_effect: 员工效应
     """
-    # Eq. 7: 论文公式
+    # Eq. 19: 论文公式
     # 教练贡献（教练质量 × 近期胜率）
     coach_contribution = coach_score * win_rate_recent
     
@@ -327,15 +352,15 @@ def compute_ts_adj(
     staff_effect: float,
 ) -> float:
     """
-    计算调整后团队强度 (Eq. 7)
+    计算调整后团队强度 (Eq. 19)
     
     TS_adj,t = TS_raw,t * Chem_t * DRO_inj,t * Staff_t
     
     Args:
-        ts_raw: 团队原始强度 (Eq. 4)
-        chemistry: 化学反应系数 (Eq. 5)
-        injury_dro: DRO 伤病系数 (Eq. 6)
-        staff_effect: 员工效应乘数 (Eq. 7 部分)
+        ts_raw: 团队原始强度 (Eq. 15)
+        chemistry: 化学反应系数 (Eq. 16)
+        injury_dro: DRO 伤病系数 (Eq. 17)
+        staff_effect: 员工效应乘数 (Eq. 19 部分)
         
     Returns:
         TS_adj: 调整后团队强度
@@ -351,7 +376,7 @@ def wins_from_strength(
     games_per_season: int = 82,
 ) -> float:
     """
-    胜场映射 (Eq. 1)
+    胜场映射 (Eq. 3)
     
     Wins_t = a_0 + a_1 * TS_adj,t
     

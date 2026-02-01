@@ -5,7 +5,7 @@
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Any
 import numpy as np
 
 from src.core.state import State
@@ -39,6 +39,10 @@ class SolverResult:
         worst_case_profit: 最差场景利润
         expected_profit: 期望利润
         cvar_profit: CVaR 利润
+        cvar_activation_rate: CVaR 约束激活率 (T004)
+        lambda_cvar: CVaR 影子价格 (T004)
+        cvar_budget_slack: CVaR 预算裕度 (T004)
+        dual_info: 约束对偶信息 (T004)
     """
     t: int
     status: SolverStatus
@@ -57,6 +61,14 @@ class SolverResult:
     expected_profit: float = 0.0
     cvar_profit: float = 0.0
     
+    # CVaR 风险诊断 (T004 - 论文要求输出)
+    cvar_activation_rate: float = 0.0  # CVaR 约束激活率
+    lambda_cvar: float = 0.0           # CVaR 影子价格
+    cvar_budget_slack: float = 0.0     # CVaR 预算裕度
+    
+    # 约束对偶信息 (T004)
+    dual_info: Optional['ConstraintDualInfo'] = None
+    
     # 约束违反
     constraint_violations: Dict[str, float] = field(default_factory=dict)
     
@@ -67,6 +79,17 @@ class SolverResult:
     @property
     def is_feasible(self) -> bool:
         return self.status in [SolverStatus.OPTIMAL, SolverStatus.FEASIBLE]
+    
+    def get_risk_diagnostics(self) -> Dict[str, float]:
+        """获取风险诊断信息 (T004)"""
+        return {
+            "cvar_activation_rate": self.cvar_activation_rate,
+            "lambda_cvar": self.lambda_cvar,
+            "cvar_budget_slack": self.cvar_budget_slack,
+            "expected_profit": self.expected_profit,
+            "cvar_profit": self.cvar_profit,
+            "worst_case_profit": self.worst_case_profit,
+        }
 
 
 def compute_scenario_profit(
@@ -159,11 +182,14 @@ def compute_objective(
     include_terminal: bool = False,
     discount_rate: float = 0.10,
     remaining_horizon: int = 0,
+    cvar_as_constraint: bool = True,  # T022: CVaR 作为硬约束
 ) -> Tuple[float, Dict[str, float]]:
     """
-    计算目标函数值
+    计算目标函数值 (T022 更新)
     
-    J = w * E[Profit] + (1-w) * CVaR_alpha(Profit)
+    论文公式:
+    - 若 cvar_as_constraint=True:  J = E[Profit] (CVaR 作为硬约束 Eq. 28-29)
+    - 若 cvar_as_constraint=False: J = w * E[Profit] + (1-w) * CVaR_alpha(Profit)
     
     Args:
         state: 当前状态
@@ -175,6 +201,7 @@ def compute_objective(
         include_terminal: 是否包含终端价值
         discount_rate: 折现率
         remaining_horizon: 剩余期数
+        cvar_as_constraint: CVaR 是否作为硬约束处理（论文要求 = True）
         
     Returns:
         (objective, details): 目标函数值和详细分解
@@ -189,8 +216,14 @@ def compute_objective(
     # CVaR
     cvar = scenario_set.cvar(profits, alpha=params.alpha)
     
-    # 加权目标
-    objective = w * expected_profit + (1 - w) * cvar
+    # 目标函数计算 (T022)
+    if cvar_as_constraint:
+        # CVaR 作为硬约束时，目标仅为期望利润
+        # CVaR 约束由 constraints.py 处理
+        objective = expected_profit
+    else:
+        # 原加权目标（向后兼容）
+        objective = w * expected_profit + (1 - w) * cvar
     
     # 终端价值（如果需要）
     terminal_value = 0.0
@@ -310,3 +343,131 @@ def evaluate_decision(
         worst_case_profit=details['worst_case_profit'],
         constraint_violations=violations,
     )
+
+
+# =============================================================================
+# CVXPY 目标函数表达式构建 (T005)
+# =============================================================================
+
+try:
+    import cvxpy as cp
+    CVXPY_AVAILABLE = True
+except ImportError:
+    CVXPY_AVAILABLE = False
+    cp = None
+
+
+def build_dro_objective_cvxpy(
+    profit_scenarios: np.ndarray,
+    w: float,
+    alpha: float = 0.95,
+    zeta: 'cp.Variable' = None,
+    nu: 'cp.Variable' = None,
+) -> Tuple['cp.Expression', Dict[str, Any]]:
+    """
+    构建分布鲁棒目标函数的 CVXPY 表达式 (Eq. 30)
+    
+    max  w * E[Profit] + (1-w) * CVaR_α(Profit)
+    
+    其中 CVaR 通过辅助变量表示:
+        CVaR_α = ζ + (1/((1-α)|Ω|)) * Σ_ω ν_ω
+    
+    Args:
+        profit_scenarios: 各场景利润 [n_scenarios]
+        w: 风险偏好权重
+        alpha: CVaR 置信水平
+        zeta: CVaR 辅助变量 ζ (可选，若为 None 则只返回期望)
+        nu: 各场景辅助变量 ν_ω (可选)
+        
+    Returns:
+        (objective_expr, info): CVXPY 表达式和辅助信息
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required for building objective expression")
+    
+    n_scenarios = len(profit_scenarios)
+    probabilities = np.ones(n_scenarios) / n_scenarios
+    
+    # 期望利润
+    expected_profit = float(np.dot(probabilities, profit_scenarios))
+    
+    # CVaR 表达式
+    if zeta is not None and nu is not None:
+        # CVaR_α = ζ + (1/((1-α)|Ω|)) * Σ_ω ν_ω
+        cvar_expr = zeta + (1.0 / ((1 - alpha) * n_scenarios)) * cp.sum(nu)
+        
+        # 目标函数: max w * E[Profit] + (1-w) * CVaR
+        # 转换为 min: min -w * E[Profit] - (1-w) * CVaR
+        objective_expr = -(w * expected_profit + (1 - w) * cvar_expr)
+    else:
+        # 只使用期望（简化版本）
+        cvar_value = np.percentile(profit_scenarios, (1 - alpha) * 100)
+        objective_expr = -(w * expected_profit + (1 - w) * cvar_value)
+    
+    info = {
+        "expected_profit": expected_profit,
+        "n_scenarios": n_scenarios,
+        "alpha": alpha,
+        "w": w,
+    }
+    
+    return objective_expr, info
+
+
+def build_weighted_objective_cvxpy(
+    profit_expr: 'cp.Expression',
+    perf_expr: 'cp.Expression',
+    w: float,
+    terminal_value: float = 0.0,
+    discount_factor: float = 1.0,
+) -> 'cp.Expression':
+    """
+    构建加权目标函数的 CVXPY 表达式
+    
+    J = w * Profit + (1-w) * Perf + γ * TerminalValue
+    
+    Args:
+        profit_expr: 利润表达式
+        perf_expr: 绩效表达式
+        w: 权重
+        terminal_value: 终端价值
+        discount_factor: 折现因子
+        
+    Returns:
+        objective_expr: CVXPY 目标表达式 (最大化)
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    objective = w * profit_expr + (1 - w) * perf_expr + discount_factor * terminal_value
+    
+    # 返回负值用于最小化求解
+    return -objective
+
+
+def build_terminal_value_expr(
+    fcf_expr: 'cp.Expression',
+    wacc: float = 0.10,
+    growth: float = 0.03,
+) -> 'cp.Expression':
+    """
+    构建终端价值的 CVXPY 表达式 (Gordon Growth Model)
+    
+    V_T = FCF * (1 + g) / (r - g)
+    
+    Args:
+        fcf_expr: 自由现金流表达式
+        wacc: 加权平均资本成本
+        growth: 永续增长率
+        
+    Returns:
+        terminal_value_expr: 终端价值表达式
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    if wacc <= growth:
+        raise ValueError("WACC must be greater than growth rate")
+    
+    multiplier = (1 + growth) / (wacc - growth)
+    return fcf_expr * multiplier

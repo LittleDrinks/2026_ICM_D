@@ -11,7 +11,7 @@
 
 ---
 
-## 1. 状态向量 $S_t$ (Eq. 8-15)
+## 1. 状态向量 $S_t$ (Eq. 4-12)
 
 ### 1.1 球员状态
 
@@ -25,7 +25,7 @@ class PlayerState:
     age: int                 # 年龄
     experience: int          # NBA 经验年数
     
-    # 核心属性 (Eq. 2-4)
+    # 核心属性 (Eq. 13-15)
     pps: float               # Player Performance Score [0, 100]
     potential: float         # 潜力系数 Pot [0.5, 1.5]
     durability: float        # 耐久性 Dur [0, 100]
@@ -117,7 +117,7 @@ class State:
     
     @property
     def team_strength_raw(self) -> float:
-        """原始团队强度 TS_raw (Eq. 4)"""
+        """原始团队强度 TS_raw (Eq. 15)"""
         # 实现见 models/performance.py
         pass
     
@@ -277,7 +277,7 @@ class ScenarioSet:
     
     def cvar(self, values: np.ndarray, alpha: float = 0.95) -> float:
         """计算 CVaR_alpha"""
-        # 实现 Eq. 17-18
+        # 实现 Eq. 32-33
         pass
 ```
 
@@ -319,8 +319,8 @@ class FixedParameters:
 class ConfigurableParameters:
     """可配置/估计的参数"""
     # 绩效模型参数
-    a0: float = 0.0          # 胜场映射截距 (Eq. 1)
-    a1: float = 1.0          # 胜场映射斜率
+    a0: float = 0.0          # 胜场映射截距 (Eq. 3)
+    a1: float = 1.0          # 胜场映射斜率 (Eq. 3)
     
     # 化学反应参数
     chem_base: float = 1.0   # 化学基础系数
@@ -416,6 +416,11 @@ class SolverResult:
     worst_case_profit: float # 最差场景利润
     expected_profit: float   # 期望利润
     cvar_profit: float       # CVaR 利润
+
+    # 风险诊断（论文要求输出）
+    cvar_activation_rate: float  # CVaR 约束激活率
+    lambda_cvar: float           # CVaR 影子价格
+    cvar_budget_slack: float     # CVaR 预算裕度
 ```
 
 ### 5.2 Year-1 Action Plan
@@ -439,6 +444,10 @@ class Year1ActionPlan:
     
     # 风险评估
     confidence_interval: Tuple[float, float]  # 利润 95% 置信区间
+
+    # CVaR 诊断摘要
+    cvar_activation_rate: float  # CVaR 约束激活率（年度汇总）
+    lambda_cvar: float           # CVaR 影子价格（年度汇总）
     
     def to_markdown(self) -> str:
         """生成 Markdown 格式报告"""
@@ -492,7 +501,7 @@ class SolverStatus(Enum):
 │ Dict[Player] │ ChemistryS   │ FinancialS    │ MarketS       │
 └──────┬───────┴──────────────┴───────┬───────┴───────────────┘
        │                              │
-       │  Eq. 8-15                    │
+    │  Eq. 5-12                    │
        ▼                              ▼
 ┌──────────────┐              ┌───────────────┐
 │ Decision     │─────────────>│ Next State    │

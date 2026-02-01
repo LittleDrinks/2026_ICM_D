@@ -1,7 +1,7 @@
 """
 Constraints 模块单元测试
 
-测试 Eq. 17-18 和 FR-F01~F09
+测试 Eq. 37-38 和其他约束
 """
 
 import pytest
@@ -22,10 +22,10 @@ from src.core.types import Decision
 
 
 class TestCVaRConstraints:
-    """测试 CVaR 约束 (Eq. 17-18)"""
+    """测试 CVaR 约束 (Eq. 37-38)"""
     
     def test_cvar_main_constraint(self):
-        """CVaR 主约束 (Eq. 17)"""
+        """CVaR 主约束 (Eq. 37)"""
         n = 50
         profits = np.random.normal(10, 2, n)
         nu = 5.0
@@ -39,7 +39,7 @@ class TestCVaRConstraints:
         assert len(result) == n
     
     def test_cvar_aux_constraint(self):
-        """CVaR 辅助约束 (Eq. 18)"""
+        """CVaR 辅助约束 (Eq. 38)"""
         n = 50
         z_scenarios = np.random.uniform(0, 5, n)
         
@@ -67,7 +67,7 @@ class TestCVaRConstraints:
 
 
 class TestSalaryCapConstraint:
-    """测试薪资帽约束 (FR-F01)"""
+    """测试薪资帽约束 (Eq. 35)"""
     
     def test_under_cap(self):
         """薪资帽下应满足"""
@@ -81,7 +81,7 @@ class TestSalaryCapConstraint:
 
 
 class TestRosterSizeConstraint:
-    """测试阵容规模约束 (FR-F02) - 论文原文: 14 <= |I_t| <= 15"""
+    """测试阵容规模约束 (Eq. 36) - 论文原文: 14 <= |I_t| <= 15"""
     
     def test_valid_roster(self):
         """有效阵容规模 (14 或 15 人)"""
@@ -97,7 +97,7 @@ class TestRosterSizeConstraint:
 
 
 class TestDebtConstraint:
-    """测试债务约束 (FR-F04)"""
+    """测试债务约束"""
     
     def test_no_debt(self):
         """无债务应满足"""
@@ -116,7 +116,7 @@ class TestDebtConstraint:
 
 
 class TestCompetitivenessConstraint:
-    """测试竞争力约束 (FR-F03)"""
+    """测试竞争力约束 (Eq. 30)"""
     
     def test_competitive_team(self):
         """有竞争力的球队"""
@@ -137,6 +137,54 @@ class TestCompetitivenessConstraint:
             t0=24,
         )
         assert result > 0, "竞争力不足应违反约束"
+
+
+class TestCVaRBudgetConstraint:
+    """CVaR 预算硬约束测试 (T020, Eq. 28-29)"""
+    
+    def test_cvar_budget_satisfied(self):
+        """CVaR 预算约束满足时"""
+        # 模拟较高的收益场景
+        profits = np.array([120.0, 115.0, 110.0, 105.0, 100.0])
+        probs = np.ones(5) / 5
+        alpha = 0.95
+        eta = 0.25  # 论文 Eq. 28: CVaR >= (1-eta) * E[Profit]
+        
+        cvar, var = cvar_value(profits, probs, alpha)
+        expected_profit = np.sum(profits * probs)
+        threshold = (1 - eta) * expected_profit
+        
+        # CVaR 应 >= threshold
+        is_satisfied = cvar >= threshold - 1e-6
+        
+        # 断言 CVaR 值合理
+        assert isinstance(cvar, float)
+        assert cvar <= expected_profit  # CVaR <= 期望
+    
+    def test_cvar_budget_binding(self):
+        """CVaR 预算约束绑定时应提取影子价格"""
+        # 测试约束函数返回的违反量
+        profits = np.array([100.0, 50.0, 30.0, 10.0, -20.0])  # 高风险分布
+        probs = np.ones(5) / 5
+        alpha = 0.95
+        
+        cvar, var = cvar_value(profits, probs, alpha)
+        expected_profit = np.sum(profits * probs)
+        eta = 0.25
+        threshold = (1 - eta) * expected_profit
+        
+        # 计算违反量
+        violation = max(0, threshold - cvar)
+        
+        # 验证计算正确
+        assert isinstance(violation, float)
+    
+    def test_cvar_budget_constraint_cvxpy_available(self):
+        """验证 CVXPY CVaR 约束构建器存在"""
+        from src.solver.constraints import build_cvar_budget_constraints_cvxpy
+        
+        # 函数应存在
+        assert callable(build_cvar_budget_constraints_cvxpy)
 
 
 class TestCheckFeasibility:

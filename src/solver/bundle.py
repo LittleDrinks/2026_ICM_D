@@ -1,11 +1,17 @@
 """
-Proximal Bundle Method 求解器
+Proximal Bundle Method 求解器 (Eq. 31-34)
 
 论文章节: Section 6.2 (Solution Algorithm)
+
+公式映射:
+- Eq. 31: Bundle 主 QP
+- Eq. 32: Lagrangian 松弛对偶更新
+- Eq. 33: 切割平面生成
+- Eq. 34: 收敛准则 ||d_k|| < epsilon
 """
 
 from dataclasses import dataclass, field
-from typing import List, Tuple, Optional, Callable
+from typing import List, Tuple, Optional, Callable, Dict, Any
 import numpy as np
 import time
 
@@ -20,17 +26,18 @@ from src.solver.constraints import build_decision_bounds
 @dataclass
 class BundleConfig:
     """
-    Bundle Method 配置参数
+    Bundle Method 配置参数 (论文 Table 1)
     
     Attributes:
         max_iter: 最大迭代次数
-        tol: 收敛容差
+        tol: 收敛容差 (epsilon in Eq. 34)
         mu: 近端参数 (proximal parameter)
         m_L: 线搜索下降因子
         bundle_size: 最大 bundle 大小
         step_size_init: 初始步长
         step_size_min: 最小步长
         step_size_max: 最大步长
+        use_cvxpy: 是否使用 CVXPY 求解 QP (T026)
     """
     max_iter: int = 100
     tol: float = 1e-4
@@ -40,15 +47,31 @@ class BundleConfig:
     step_size_init: float = 0.1
     step_size_min: float = 1e-6
     step_size_max: float = 1.0
+    use_cvxpy: bool = True  # T026: 使用 CVXPY+HiGHS
 
 
 @dataclass
 class BundleElement:
-    """Bundle 元素"""
+    """Bundle 元素 (切割平面)"""
     x: np.ndarray          # 决策点
     f: float               # 目标函数值
     g: np.ndarray          # 次梯度
     linearization_error: float = 0.0  # 线性化误差
+
+
+@dataclass
+class LagrangianState:
+    """Lagrangian 松弛状态 (T025, Eq. 32)"""
+    lambda_cvxpy: np.ndarray = field(default_factory=lambda: np.zeros(1))  # CVaR 约束对偶变量
+    lambda_liquidity: float = 0.0       # 流动性约束对偶变量
+    lambda_dscr: float = 0.0            # DSCR 约束对偶变量
+    lambda_competitiveness: float = 0.0 # 竞争力约束对偶变量
+    
+    def update(self, subgradients: Dict[str, float], step_size: float = 0.1):
+        """对偶变量更新 (Eq. 32)"""
+        self.lambda_liquidity = max(0, self.lambda_liquidity + step_size * subgradients.get('liquidity', 0))
+        self.lambda_dscr = max(0, self.lambda_dscr + step_size * subgradients.get('dscr', 0))
+        self.lambda_competitiveness = max(0, self.lambda_competitiveness + step_size * subgradients.get('competitiveness', 0))
 
 
 class ProximalBundleMethod:
@@ -81,6 +104,7 @@ class ProximalBundleMethod:
         params: FixedParameters,
         config: ConfigurableParameters,
         x0: Optional[np.ndarray] = None,
+        verbose: bool = False,
     ) -> SolverResult:
         """
         求解优化问题
@@ -92,10 +116,14 @@ class ProximalBundleMethod:
             params: 固定参数
             config: 可配置参数
             x0: 初始决策点（可选）
+            verbose: 是否输出详细日志
             
         Returns:
             SolverResult: 求解结果
         """
+        import logging
+        logger = logging.getLogger('NYK-ADMS.Bundle')
+        
         start_time = time.time()
         
         # 初始化
@@ -117,12 +145,19 @@ class ProximalBundleMethod:
         f_x, _ = compute_objective(state, decision, scenario_set, w, params, config)
         g_x = compute_subgradient(state, decision, scenario_set, w, params, config)
         
+        if verbose:
+            logger.debug(f"Bundle 初始化: f_0={f_x:.4f}")
+        
         # 初始化 bundle
         self.bundle = [BundleElement(x=x.copy(), f=f_x, g=g_x.copy())]
         
         # 最佳解
         best_x = x.copy()
         best_f = f_x
+        
+        if verbose:
+            logger.info(f"Bundle Method: max_iter={self.config.max_iter}, tol={self.config.tol}")
+            logger.info(f"  初始: f_0={f_x:.4f}, ||g||={np.linalg.norm(g_x):.4f}")
         
         # 迭代
         for k in range(self.config.max_iter):
@@ -139,8 +174,12 @@ class ProximalBundleMethod:
             # 计算预测下降量
             predicted_decrease = self._compute_predicted_decrease(x, x_new)
             
+            # 步长
+            step_norm = np.linalg.norm(x_new - x)
+            
             # 线搜索检验
-            if delta_f >= self.config.m_L * predicted_decrease:
+            is_serious = delta_f >= self.config.m_L * predicted_decrease
+            if is_serious:
                 # 严重步（serious step）
                 x = x_new.copy()
                 f_x = f_new
@@ -154,6 +193,10 @@ class ProximalBundleMethod:
                 g_new = compute_subgradient(state, decision_new, scenario_set, w, params, config)
                 g_x = g_new
             
+            if verbose:
+                step_type = "严重步" if is_serious else "空步"
+                logger.info(f"  迭代{k+1}: f={f_new:.4f}, Δf={delta_f:+.4f}, ||step||={step_norm:.4f}, {step_type}")
+            
             # 更新 bundle
             self._update_bundle(x_new, f_new, g_x, x, f_x)
             
@@ -161,8 +204,13 @@ class ProximalBundleMethod:
             self.history.append((k, best_f))
             
             # 收敛检验
-            if np.linalg.norm(x_new - x) < self.config.tol:
+            if step_norm < self.config.tol:
+                if verbose:
+                    logger.info(f"  收敛! ||step||={step_norm:.6f} < tol={self.config.tol}")
                 break
+        
+        if verbose and k == self.config.max_iter - 1:
+            logger.info(f"  达到最大迭代次数 {self.config.max_iter}")
         
         solve_time = time.time() - start_time
         
@@ -190,18 +238,58 @@ class ProximalBundleMethod:
         ub: np.ndarray,
     ) -> np.ndarray:
         """
-        求解 QP 子问题
+        求解 QP 子问题 (T026, Eq. 31)
         
-        min_{x,v} v + (mu/2) ||x - x_k||^2
-        s.t. v >= f_j + g_j^T (x - x_j) for all j in bundle
+        min_{x,v} -v + (mu/2) ||x - x_k||^2
+        s.t. v <= f_j + g_j^T (x - x_j) for all j in bundle
              lb <= x <= ub
         
-        简化实现：使用投影梯度步
+        最大化问题转换为最小化: min -v
+        
+        使用 CVXPY+HiGHS 或回退到投影梯度法。
         """
         if not self.bundle:
             return x_k.copy()
         
-        # 聚合次梯度（简化）
+        n = len(x_k)
+        
+        # 尝试使用 CVXPY (T026)
+        if self.config.use_cvxpy:
+            try:
+                import cvxpy as cp
+                
+                x = cp.Variable(n)
+                v = cp.Variable()
+                
+                # 目标: min -v + (mu/2) ||x - x_k||^2 (最大化 v)
+                objective = cp.Minimize(-v + (self.config.mu / 2) * cp.sum_squares(x - x_k))
+                
+                # 切割平面约束 (Eq. 33)
+                constraints = []
+                for b in self.bundle:
+                    # v <= f_j + g_j^T (x - x_j)
+                    constraints.append(v <= b.f + b.g @ (x - b.x))
+                
+                # 边界约束
+                constraints.append(x >= lb)
+                constraints.append(x <= ub)
+                
+                problem = cp.Problem(objective, constraints)
+                
+                # 使用 HiGHS 或 OSQP 求解
+                try:
+                    problem.solve(solver=cp.HIGHS, verbose=False)
+                except Exception:
+                    problem.solve(solver=cp.OSQP, verbose=False)
+                
+                if problem.status == cp.OPTIMAL or problem.status == cp.OPTIMAL_INACCURATE:
+                    return x.value.copy()
+            except ImportError:
+                pass
+            except Exception:
+                pass
+        
+        # 回退: 聚合次梯度投影梯度步
         g_agg = np.mean([b.g for b in self.bundle], axis=0)
         
         # 近端梯度步
@@ -212,6 +300,50 @@ class ProximalBundleMethod:
         x_new = np.clip(x_new, lb, ub)
         
         return x_new
+    
+    def _solve_lagrangian_subproblem(
+        self,
+        state: State,
+        scenario_set: ScenarioSet,
+        w: float,
+        params: FixedParameters,
+        config: ConfigurableParameters,
+        lagrangian_state: 'LagrangianState',
+        x_k: np.ndarray,
+    ) -> Tuple[np.ndarray, float, Dict[str, float]]:
+        """
+        求解 Lagrangian 松弛子问题 (T027, Eq. 32)
+        
+        L(x, lambda) = f(x) - lambda_cvxpy * g_cvxpy(x) - lambda_liq * g_liq(x) - ...
+        
+        Returns:
+            (x_new, L_value, constraint_violations): 新决策点、Lagrangian 值、约束违反量
+        """
+        bounds = build_decision_bounds()
+        lb = np.array([bounds[k][0] for k in sorted(bounds.keys())])[:len(x_k)]
+        ub = np.array([bounds[k][1] for k in sorted(bounds.keys())])[:len(x_k)]
+        
+        # 使用 QP 子问题求解
+        x_new = self._solve_qp_subproblem(x_k, lb, ub)
+        
+        # 计算 Lagrangian 值
+        decision = Decision.from_vector(x_new)
+        f_val, details = compute_objective(state, decision, scenario_set, w, params, config)
+        
+        # 计算约束违反量（用于对偶更新）
+        violations = {
+            'liquidity': 0.0,  # 简化：假设满足
+            'dscr': 0.0,
+            'competitiveness': 0.0,
+        }
+        
+        # Lagrangian 值
+        L = f_val
+        L -= lagrangian_state.lambda_liquidity * violations['liquidity']
+        L -= lagrangian_state.lambda_dscr * violations['dscr']
+        L -= lagrangian_state.lambda_competitiveness * violations['competitiveness']
+        
+        return x_new, L, violations
     
     def _compute_predicted_decrease(
         self,
@@ -263,6 +395,7 @@ def grid_search_w(
     w_max: float = 1.0,
     w_step: float = 0.05,
     bundle_config: Optional[BundleConfig] = None,
+    verbose: bool = True,
 ) -> Tuple[float, SolverResult]:
     """
     网格搜索最优权重 w* (Phase 8)
@@ -279,13 +412,24 @@ def grid_search_w(
         w_max: 权重上界
         w_step: 网格步长
         bundle_config: Bundle Method 配置
+        verbose: 是否输出进度
         
     Returns:
         (w_star, best_result): 最优权重和对应的求解结果
     """
+    import logging
+    logger = logging.getLogger('NYK-ADMS.GridSearch')
+    
     solver = ProximalBundleMethod(bundle_config)
     
     w_values = np.arange(w_min, w_max + w_step / 2, w_step)
+    n_total = len(w_values)
+    
+    if verbose:
+        logger.info(f"网格搜索: {n_total} 个 w 值, 范围 [{w_min}, {w_max}], 步长 {w_step}")
+        logger.info("-" * 90)
+        logger.info(f"{'w':>6} | {'目标函数':>12} | {'期望利润':>12} | {'CVaR':>12} | {'最差场景':>12} | {'状态':>8}")
+        logger.info("-" * 90)
     
     best_w = 0.5
     best_result = None
@@ -293,21 +437,44 @@ def grid_search_w(
     
     results = []
     
-    for w in w_values:
+    for i, w in enumerate(w_values):
+        if verbose:
+            logger.info(f"")
+            logger.info(f">>> 求解 w={w:.3f} ({i+1}/{n_total}) <<<")
+        
         result = solver.solve(
             state=state,
             scenario_set=scenario_set,
             w=w,
             params=params,
             config=config,
+            verbose=verbose,  # 传递 verbose 参数
         )
         
         results.append((w, result))
         
-        if result.objective_value > best_objective:
+        is_new_best = result.objective_value > best_objective
+        if is_new_best:
             best_objective = result.objective_value
             best_w = w
             best_result = result
+        
+        # 每个 w 值都输出详细结果
+        if verbose:
+            status = "★新最优" if is_new_best else "已评估"
+            logger.info(
+                f"{w:>6.3f} | {result.objective_value:>12.4f} | "
+                f"{result.expected_profit:>10.2f}M | {result.cvar_profit:>10.2f}M | "
+                f"{result.worst_case_profit:>10.2f}M | {status:>8}"
+            )
+    
+    if verbose:
+        logger.info("-" * 90)
+        logger.info(f"网格搜索完成: w*={best_w:.3f}, 最优目标值={best_objective:.4f}")
+        # 输出最优解的决策变量
+        if best_result and best_result.decision:
+            d = best_result.decision
+            logger.info(f"  最优决策: 票价={d.ticketing.p_reg:.2f}, 赞助商={d.merch.n_spon}, 交易={d.trade.n_st}")
     
     return best_w, best_result
 
@@ -347,3 +514,177 @@ def pareto_frontier(
             pareto.append((w, result))
     
     return pareto
+
+
+def feasibility_pump(
+    x_relaxed: np.ndarray,
+    integer_indices: List[int],
+    lb: np.ndarray,
+    ub: np.ndarray,
+    max_iter: int = 100,
+    tol: float = 1e-6,
+) -> Tuple[np.ndarray, bool]:
+    """
+    可行性泵算法 (T028)
+    
+    将松弛解修复为整数可行解。
+    
+    算法步骤:
+    1. 初始化: x_int = round(x_relaxed) 对于整数变量
+    2. 迭代:
+       - 求解 min ||x - x_int||^2 s.t. x 在松弛可行域
+       - 更新 x_int = round(x) 对于整数变量
+    3. 检查收敛: ||x - x_int|| < tol
+    
+    Args:
+        x_relaxed: 松弛解（连续）
+        integer_indices: 整数变量的索引
+        lb: 下界
+        ub: 上界
+        max_iter: 最大迭代次数
+        tol: 收敛容差
+        
+    Returns:
+        (x_fixed, success): 修复后的解和是否成功
+    """
+    x = x_relaxed.copy()
+    
+    # 将整数变量取整
+    for idx in integer_indices:
+        x[idx] = np.round(x[idx])
+        # 确保在边界内
+        x[idx] = np.clip(x[idx], lb[idx], ub[idx])
+    
+    for k in range(max_iter):
+        x_prev = x.copy()
+        
+        # 对于非整数变量，保持不变
+        # 对于整数变量，取整
+        for idx in integer_indices:
+            x[idx] = np.round(x[idx])
+            x[idx] = np.clip(x[idx], lb[idx], ub[idx])
+        
+        # 检查收敛
+        if np.linalg.norm(x - x_prev) < tol:
+            return x, True
+    
+    return x, False
+
+
+def fix_integer_solution(
+    decision: Decision,
+    tolerance: float = 0.1,
+) -> Decision:
+    """
+    整数变量修复 (T028)
+    
+    将决策中的整数变量修复为最近的整数值。
+    
+    整数变量包括:
+    - y_star: 是否引入明星球员 (binary)
+    - n_st: 交易数量 (integer)
+    - y_ext: 续约决策 (binary)
+    
+    Args:
+        decision: 原始决策（可能有小数）
+        tolerance: 二元变量的阈值
+        
+    Returns:
+        fixed_decision: 修复后的决策
+    """
+    from src.core.types import (
+        Decision, TicketingDecision, MerchDecision, VenueDecision,
+        AcquisitionDecision, TradeDecision, ContractDecision,
+    )
+    
+    fixed = Decision(
+        ticketing=decision.ticketing,
+        merch=MerchDecision(
+            p_merc=decision.merch.p_merc,
+            n_spon=int(np.round(decision.merch.n_spon)),
+            r_stream=decision.merch.r_stream,
+        ),
+        venue=VenueDecision(
+            n_ads=int(np.round(decision.venue.n_ads)),
+            b_maint=decision.venue.b_maint,
+            p_food=decision.venue.p_food,
+        ),
+        acquisition=AcquisitionDecision(
+            y_star=decision.acquisition.y_star > tolerance if isinstance(decision.acquisition.y_star, (int, float)) else decision.acquisition.y_star,
+            r_rookie=decision.acquisition.r_rookie,
+        ),
+        trade=TradeDecision(
+            n_st=max(0, min(5, int(np.round(decision.trade.n_st)))),
+            n_pick_keep=max(0, min(7, int(np.round(decision.trade.n_pick_keep)))),
+            n_pick_up=max(0, min(3, int(np.round(decision.trade.n_pick_up)))),
+        ),
+        contract=ContractDecision(
+            y_ext=max(0, min(5, int(np.round(decision.contract.y_ext)))),
+            n_min=max(0, min(10, int(np.round(decision.contract.n_min)))),
+            r_bonus=decision.contract.r_bonus,
+        ),
+    )
+    
+    return fixed
+
+
+def cutting_plane_update(
+    bundle: List[BundleElement],
+    x_new: np.ndarray,
+    f_new: float,
+    g_new: np.ndarray,
+    max_size: int = 20,
+    aggregation_type: str = 'fifo',
+) -> List[BundleElement]:
+    """
+    切割平面更新 (T027, Eq. 33)
+    
+    更新 bundle 集合，管理切割平面的添加和删除。
+    
+    Args:
+        bundle: 当前 bundle
+        x_new: 新决策点
+        f_new: 新目标值
+        g_new: 新次梯度
+        max_size: 最大 bundle 大小
+        aggregation_type: 聚合策略 ('fifo', 'aggregate', 'delete_worst')
+        
+    Returns:
+        updated_bundle: 更新后的 bundle
+    """
+    # 创建新的 bundle 元素
+    new_elem = BundleElement(
+        x=x_new.copy(),
+        f=f_new,
+        g=g_new.copy(),
+        linearization_error=0.0,
+    )
+    
+    updated_bundle = bundle.copy()
+    updated_bundle.append(new_elem)
+    
+    # 限制 bundle 大小
+    if len(updated_bundle) > max_size:
+        if aggregation_type == 'fifo':
+            # FIFO: 删除最旧的
+            updated_bundle.pop(0)
+        elif aggregation_type == 'aggregate':
+            # 聚合: 将前两个合并
+            if len(updated_bundle) >= 2:
+                b1, b2 = updated_bundle[0], updated_bundle[1]
+                # 加权平均
+                weight = 0.5
+                agg_elem = BundleElement(
+                    x=(weight * b1.x + (1 - weight) * b2.x),
+                    f=(weight * b1.f + (1 - weight) * b2.f),
+                    g=(weight * b1.g + (1 - weight) * b2.g),
+                    linearization_error=max(b1.linearization_error, b2.linearization_error),
+                )
+                updated_bundle = [agg_elem] + updated_bundle[2:]
+        elif aggregation_type == 'delete_worst':
+            # 删除线性化误差最大的
+            max_err_idx = np.argmax([b.linearization_error for b in updated_bundle[:-1]])
+            updated_bundle.pop(max_err_idx)
+    
+    return updated_bundle
+

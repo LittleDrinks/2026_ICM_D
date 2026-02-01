@@ -75,59 +75,117 @@ main/
 pytest tests/unit/ -v
 
 # 运行特定公式测试
-pytest tests/unit/test_performance.py::test_eq2_pps -v
+pytest tests/unit/test_performance.py::test_eq13_pps -v
+pytest tests/unit/test_dynamics.py -v
+pytest tests/unit/test_constraints.py -v
+pytest tests/unit/test_bundle.py -v
+pytest tests/unit/test_ambiguity.py -v
 ```
 
 ### 3.2 运行决策引擎
 
 ```python
 from src.engine import NYKADMSEngine
-from src.engine.inputs import InputParameters
+from src.engine.inputs import load_inputs, load_initial_state, validate_inputs
 
-# 加载配置
-config = InputParameters.from_yaml("data/config/defaults.yaml")
+# 方式 1: 加载默认配置
+params = load_inputs()
+
+# 方式 2: 从 YAML 文件加载
+params = load_inputs(config_path="src/data/config/defaults.yaml")
+
+# 方式 3: 加载配置并覆盖部分参数
+params = load_inputs(n_scenarios=50, alpha=0.90)
+
+# 验证参数 (可选，load_inputs 默认会验证)
+errors = validate_inputs(params)
+if errors:
+    print("参数错误:", errors)
 
 # 初始化引擎
-engine = NYKADMSEngine(config)
+engine = NYKADMSEngine(params)
 
-# 加载初始状态（模拟数据）
-state = engine.create_initial_state()
+# 加载初始状态
+state = load_initial_state(params)
 
-# 求解第一个月
-result = engine.solve(state)
+# 也可以从 CSV 文件加载阵容
+# state = load_initial_state(params, roster_file="data/nyk_roster_2026.csv")
 
-# 查看决策
-print(result.decision)
-print(f"目标函数值: {result.objective_value:.2f}M")
+# 求解第一年行动计划
+year1_plan = engine.get_year1_plan(state)
+
+# 查看决策和风险诊断
+print(f"预计利润: ${year1_plan.projected_profit:.2f}M")
+print(f"CVaR 激活率: {year1_plan.cvar_activation_rate:.1%}")
+print(f"λ_CVaR (影子价格): {year1_plan.lambda_cvar:.4f}")
 ```
 
 ### 3.3 运行滚动窗口优化
 
 ```python
-# 运行 12 个月（第一年）
+# 运行 12 个月（第一年）滚动优化
 results = engine.run_horizon(state, n_months=12)
 
 # 生成 Year-1 Action Plan
 plan = engine.generate_action_plan(results)
+
+# 输出 Markdown 报告
 print(plan.to_markdown())
+
+# 输出 JSON 格式（机器可读）
+print(plan.to_json())
+
+# 查看月度风险诊断
+for month_diag in plan.monthly_risk_diagnostics:
+    print(f"月 {month_diag['month']}: CVaR 激活={month_diag['cvar_active']}, λ={month_diag['lambda_cvar']:.4f}")
 ```
 
 ### 3.4 运行基线对比
 
 ```bash
-# 运行所有基线对比
+# 运行所有基线对比（包含 CVaR 诊断）
 python -m src.baselines.run_comparison
 
-# 输出
-#   B1 (Greedy Win):     M1=X.XXM, M2=X.XX%, M3=X
-#   B2 (Profit First):   M1=X.XXM, M2=X.XX%, M3=X
-#   B3 (Deterministic):  M1=X.XXM, M2=X.XX%, M3=X
-#   NYK-ADMS:            M1=X.XXM, M2=X.XX%, M3=X
+# 输出示例:
+#   | 策略 | M1 ($M) | M2 (%) | M3 | CVaR激活率 | λ_CVaR |
+#   |------|---------|--------|----|-----------:|-------:|
+#   | B1 (Greedy Win)    | 15.2 | 48.5 | 8 | N/A | N/A |
+#   | B2 (Profit First)  | 22.1 | 42.3 | 6 | N/A | N/A |
+#   | B3 (Deterministic) | 18.7 | 45.1 | 7 | N/A | N/A |
+#   | NYK-ADMS           | 19.8 | 52.4 | 9 | 23.5% | 0.0842 |
+```
+
+### 3.5 运行演示脚本
+
+```bash
+# 运行完整演示
+python run_demo.py
+
+# 运行主程序
+python main.py
 ```
 
 ---
 
-## 4. 配置说明
+## 4. 合规审计（修订要求）
+
+- 确认 CVXPY/HiGHS 可用：
+  ```bash
+  python -c "import cvxpy; import highspy; print('OK')"
+  ```
+- 运行单元测试与集成测试，确保公式与约束通过：
+  ```bash
+  pytest tests/ -v --tb=short
+  ```
+- 复核 [contracts/formula-mapping.md](contracts/formula-mapping.md) 状态为"✅ 已实现"
+- 验证 CVaR 诊断输出：
+  ```bash
+  python -c "from src.engine import NYKADMSEngine; print('CVaR diagnostics ready')"
+  ```
+
+---
+
+## 5. 配置说明
 
 ### 4.1 主配置文件
 
@@ -167,7 +225,7 @@ export LOG_LEVEL=DEBUG
 
 ---
 
-## 5. 常见问题
+## 6. 常见问题
 
 ### Q1: HiGHS 安装失败
 
@@ -198,7 +256,7 @@ configurable:
 
 ---
 
-## 6. 开发工作流
+## 7. 开发工作流
 
 ### 6.1 添加新公式
 
@@ -223,7 +281,7 @@ pytest --cov=src tests/
 
 ---
 
-## 7. 联系方式
+## 8. 联系方式
 
 如有问题，请参阅：
 - [规格说明](specs/001-nyk-adms-model/spec.md)

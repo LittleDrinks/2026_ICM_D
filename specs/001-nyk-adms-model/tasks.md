@@ -1,357 +1,213 @@
-# Tasks: NYK-ADMS 决策引擎 1:1 完美实现
+# Tasks: NYK-ADMS 决策引擎 1:1 完美实现（修订）
 
 **Input**: Design documents from `specs/001-nyk-adms-model/`  
 **Prerequisites**: plan.md ✅, spec.md ✅, research.md ✅, data-model.md ✅, contracts/formula-mapping.md ✅
 
-**Tests**: 包含单元测试和集成测试，验证公式正确性和整体合理性。
+**Tests**: 包含单元测试和集成测试，验证公式正确性与整体合理性。
 
-**Organization**: 按用户要求组织 - 阶段一搭结构，阶段二实现 w* 搜索，后续按规划推进。
+**Organization**: 按用户故事组织，确保每个故事可独立实现与测试。
 
 ---
 
 ## Format: `[ID] [P?] [Story?] Description`
 
-- **[P]**: 可并行执行（不同文件，无依赖）
+- **[P]**: 可并行执行（不同文件、无依赖）
 - **[US?]**: 对应 User Story 编号
-- 包含完整文件路径
+- 描述必须包含明确文件路径
 
 ---
 
-## Phase 1: 项目结构搭建
+## Phase 1: Setup（修订准备）
 
-**Purpose**: 创建完整的项目骨架，所有文件包含类型定义和 TODO 占位符
+**Purpose**: 为 1:1 修订实现提供配置与接口基础
 
-**用户要求**: conda mcm 环境已配好，跳过环境配置
-
-- [x] T001 创建项目目录结构：src/core/, src/models/, src/scenarios/, src/solver/, src/engine/, src/baselines/, src/data/, src/utils/, tests/unit/, tests/integration/ ✅
-- [x] T002 [P] 创建 src/core/__init__.py 导出核心类 ✅
-- [x] T003 [P] 创建 src/core/types.py 定义枚举（Position, ContractType, SolverStatus）和常量 ✅
-- [x] T004 [P] 创建 src/core/player.py 定义 PlayerState dataclass [FR-A02] ✅ (合并到 state.py)
-- [x] T005 [P] 创建 src/core/state.py 定义 State, ChemistryState, FinancialState, MarketState, UncertaintyEstimates [FR-A01~A06] ✅
-- [x] T006 [P] 创建 src/models/__init__.py 导出模型函数 ✅
-- [x] T007 [P] 创建 src/models/performance.py 骨架：compute_pps(), compute_potential(), compute_ts_raw(), compute_chemistry(), compute_injury_dro(), compute_ts_adj(), wins_from_strength() [FR-C01~C09] ✅
-- [x] T008 [P] 创建 src/models/dynamics.py 骨架：update_cash(), update_debt(), update_days_stable(), update_streak(), update_pps(), update_potential(), update_durability(), update_remaining() [FR-B01~B08] ✅
-- [x] T009 [P] 创建 src/models/finance.py 骨架：compute_saturation(), compute_gate_revenue(), compute_merch_revenue(), compute_venue_revenue(), compute_total_revenue(), compute_salary_cost(), compute_luxury_tax(), compute_operating_cost(), compute_total_cost(), compute_ebitda(), compute_profit() [FR-D01~D11] ✅
-- [x] T010 [P] 创建 src/models/functions.py 占位符函数：f_perf(), f_gate(), f_merc(), g() [带"可修改"注释] ✅
-- [x] T011 [P] 创建 src/scenarios/__init__.py 导出场景相关类 ✅
-- [x] T012 [P] 创建 src/scenarios/generator.py 骨架：ScenarioParameters, ScenarioSet, ScenarioGenerator [FR-G01] ✅
-- [x] T013 [P] 创建 src/scenarios/ambiguity.py 骨架：MomentAmbiguitySet [FR-F02] ✅
-- [x] T014 [P] 创建 src/solver/__init__.py 导出求解器类 ✅
-- [x] T015 [P] 创建 src/solver/objective.py 骨架：build_objective(), competitiveness_penalty() [FR-F01] ✅
-- [x] T016 [P] 创建 src/solver/constraints.py 骨架：liquidity_constraint(), dscr_constraint(), cvar_main_constraint(), cvar_aux_constraint(), cvar_budget_constraint(), roster_size_constraint(), salary_cap_constraint(), apron_constraint() [FR-F03~F09] ✅
-- [x] T017 [P] 创建 src/solver/lagrangian.py 骨架：compute_lagrangian(), LagrangianRelaxation [FR-G03] ✅ (合并到 bundle.py)
-- [x] T018 [P] 创建 src/solver/bundle.py 骨架：Bundle, bundle_master_step(), ProximalBundleMethod [FR-G05~G09] ✅
-- [x] T019 [P] 创建 src/solver/subproblems.py 骨架：solve_subproblem(), SubproblemSolver [FR-G04] ✅ (合并到 bundle.py)
-- [x] T020 [P] 创建 src/solver/calibration.py 骨架：calibrate_w(), WStarSearch [FR-G02] ✅ (待后续实现)
-- [x] T021 [P] 创建 src/solver/feasibility.py 骨架：feasibility_pump() [FR-G10] ✅ (合并到 bundle.py)
-- [x] T022 [P] 创建 src/engine/__init__.py 导出引擎类 ✅
-- [x] T023 [P] 创建 src/engine/inputs.py 骨架：FixedParameters, ConfigurableParameters, InitialStateParameters, InputParameters [FR-I01~I13] ✅
-- [x] T024 [P] 创建 src/engine/rolling_horizon.py 骨架：RollingHorizonOptimizer [User Story 2] ✅ (合并到 engine.py)
-- [x] T025 [P] 创建 src/engine/output.py 骨架：SolverResult, Year1ActionPlan [User Story 1] ✅
-- [x] T026 [P] 创建 src/baselines/__init__.py 导出基线类 ✅
-- [x] T027 [P] 创建 src/baselines/greedy_win.py 骨架：GreedyWinBaseline [FR-H01] ✅
-- [x] T028 [P] 创建 src/baselines/profit_first.py 骨架：ProfitFirstBaseline [FR-H02] ✅
-- [x] T029 [P] 创建 src/baselines/deterministic.py 骨架：DeterministicBaseline [FR-H03] ✅
-- [x] T030 [P] 创建 src/baselines/metrics.py 骨架：compute_m1_profit(), compute_m2_competitiveness(), compute_m3_tail_violation() [FR-H04~H06] ✅
-- [x] T031 [P] 创建 src/data/__init__.py ✅
-- [x] T032 [P] 创建 src/data/mock/players.py 骨架：generate_mock_players() ✅
-- [x] T033 [P] 创建 src/data/mock/macro.py 骨架：generate_mock_macro() ✅
-- [x] T034 [P] 创建 src/data/mock/scenarios.py 骨架：generate_mock_scenarios() ✅
-- [x] T035 [P] 创建 src/data/loaders/nba_salaries.py 骨架：NBACapLoader ✅
-- [x] T036 [P] 创建 src/data/loaders/parameters.py 骨架：load_parameters() ✅
-- [x] T037 [P] 创建 src/data/config/defaults.yaml 默认配置文件 ✅
-- [x] T038 [P] 创建 src/utils/__init__.py ✅
-- [x] T039 [P] 创建 src/utils/logging.py 中文日志工具 ✅
-- [x] T040 [P] 创建 src/utils/validation.py 输入验证工具 ✅
-- [x] T041 [P] 创建 tests/conftest.py pytest fixtures ✅
-- [x] T042 创建 src/engine/engine.py 骨架：NYKADMSEngine 主类（整合所有模块） ✅
-
-**Checkpoint**: 阶段一完成后，所有文件存在且可导入，但函数返回 NotImplementedError
+- [X] T001 更新求解器与算法配置项到 data/config/defaults.yaml 与 src/engine/inputs.py
+- [X] T002 [P] 新增 CVXPY/HiGHS 求解封装接口在 src/solver/cvxpy_solver.py
+- [X] T003 [P] 扩展约束与对偶数据结构在 src/solver/constraints.py
+- [X] T004 [P] 扩展输出诊断字段在 src/engine/output.py 与 src/engine/engine.py
 
 ---
 
 ## Phase 2: Foundational（阻塞性前置）
 
-**Purpose**: 核心基础设施，所有 User Story 都依赖这些组件
+**Purpose**: 核心求解与约束基础设施（所有 User Story 依赖）
 
 **⚠️ CRITICAL**: Phase 3+ 的所有任务都依赖本阶段完成
 
-### 绩效模型基础 (Eq. 1-7)
+- [X] T005 实现 CVXPY 目标函数表达式构建在 src/solver/objective.py
+- [X] T006 [P] 实现 CVaR 预算主/辅约束的 CVXPY 表达式在 src/solver/constraints.py
+- [X] T007 [P] 实现流动性/DSCR/阵容/工资帽/硬上限约束的 CVXPY 表达式在 src/solver/constraints.py
+- [X] T008 实现 DRO 最坏期望接口与模糊集校验在 src/scenarios/ambiguity.py
+- [X] T009 [P] 更新场景生成接口以支持 DRO 参数在 src/scenarios/generator.py
 
-- [x] T043 实现 src/models/performance.py::compute_ts_raw() (Eq. 4) ✅
-- [x] T044 实现 src/models/performance.py::compute_chemistry() (Eq. 5) ✅
-- [x] T045 [P] 实现 src/models/performance.py::compute_ts_adj() (Eq. 7) ✅
-- [x] T046 [P] 实现 src/models/performance.py::wins_from_strength() (Eq. 1) ✅
-- [x] T047 实现 src/models/finance.py::compute_saturation() (Eq. 饱和度) ✅
-- [x] T048 实现 src/solver/objective.py::competitiveness_penalty() (Eq. O2) ✅ (合并到 objective 计算)
-
-**Checkpoint**: Phase 2 完成后，可计算团队强度和饱和度，后续阶段可开始 ✅
+**Checkpoint**: 具备 CVXPY 目标与约束建模能力，DRO/CVaR 接口可调用
 
 ---
 
-## Phase 3: 核心数据结构与状态更新 [User Stories 1-2 基础]
+## Phase 3: User Story 1 - 年度行动计划输出 (Priority: P1) 🎯 MVP
 
-**Purpose**: 实现完整的状态管理和更新方程
+**Goal**: 输出 6 个模块决策 + CVaR 激活率与 $\lambda_{\text{CVaR}}$
 
-**Goal**: 能够正确表示状态 $S_t$ 并计算 $S_{t+1}$
+**Independent Test**: 运行引擎后输出包含 6 模块决策值与风险诊断字段
 
-### 状态结构
+### Tests for User Story 1
 
-- [x] T055 [US1] 完善 src/core/state.py 所有 dataclass 属性和方法 ✅
-- [x] T056 [P] [US1] 实现 State.total_salary 属性 ✅
-- [x] T057 [P] [US1] 实现 State.is_over_cap 属性 ✅
+- [X] T010 [P] [US1] 更新 tests/integration/test_engine.py 覆盖 CVaR 激活率与 $\lambda_{\text{CVaR}}$
 
-### 决策变量结构
+### Implementation for User Story 1
 
-- [x] T058 [P] [US1] 创建 src/core/decisions.py 定义 TicketingDecision, MerchDecision, VenueDecision, AcquisitionDecision, TradeDecision, ContractDecision, Decision [FR-E01~E06] ✅ (合并到 types.py)
-- [x] T059 [US1] 实现 Decision.to_vector() 和 Decision.from_vector() 序列化方法 ✅
+- [X] T011 [US1] 更新 src/engine/output.py 增加 CVaR 诊断与格式化输出
+- [X] T012 [US1] 更新 src/engine/engine.py 将求解器诊断写入 SolverResult/Year1ActionPlan
 
-### 状态更新方程 (Eq. 8-15)
-
-- [x] T060 [US2] 实现 src/models/dynamics.py::update_cash() (Eq. 8) ✅
-- [x] T061 [P] [US2] 实现 src/models/dynamics.py::update_debt() (Eq. 9) ✅
-- [x] T062 [P] [US2] 实现 src/models/dynamics.py::update_days_stable() (Eq. 10) ✅
-- [x] T063 [P] [US2] 实现 src/models/dynamics.py::update_streak() (Eq. 11) ✅
-- [x] T064 [P] [US2] 实现 src/models/dynamics.py::update_pps() (Eq. 12) ✅
-- [x] T065 [P] [US2] 实现 src/models/dynamics.py::update_potential() (Eq. 13) ✅
-- [x] T066 [P] [US2] 实现 src/models/dynamics.py::update_durability() (Eq. 14) ✅
-- [x] T067 [P] [US2] 实现 src/models/dynamics.py::update_remaining() (Eq. 15) ✅
-- [x] T068 [US2] 实现 src/models/dynamics.py::update_state() 整合所有更新 ✅ (合并到 step_state)
-
-### 单元测试
-
-- [x] T069 [P] 创建 tests/unit/test_dynamics.py 测试所有状态更新方程 ✅ (17 tests passed)
-
-**Checkpoint**: 可以创建状态、执行决策、更新到下一状态 ✅
+**Checkpoint**: 年度行动计划可独立输出并包含风险诊断字段
 
 ---
 
-## Phase 4: 绩效与财务模型 [User Stories 1-2]
+## Phase 4: User Story 2 - 滚动窗口月度重优化 (Priority: P1)
 
-**Purpose**: 实现完整的绩效计算和财务模型
+**Goal**: 月度滚动优化使用严格状态更新方程
 
-### 绩效模型 (Eq. 1-7)
+**Independent Test**: 连续两个月更新，状态变量按 Eq. 5–12 更新
 
-- [x] T070 [US1] 实现 src/models/performance.py::compute_pps() (Eq. 2) ✅ 已完成
-- [x] T071 [P] [US1] 实现 src/models/performance.py::compute_potential() (Eq. 3) ✅ 已完成
-- [x] T072 [P] [US1] 实现 src/models/performance.py::compute_injury_dro() (Eq. 6) ✅ 已完成
-- [x] T073 [US1] 实现 src/models/performance.py::compute_staff_effect() (Eq. 7 部分) ✅ 已完成
+### Tests for User Story 2
 
-### 财务模型 (FR-D01~D11)
+- [X] T013 [P] [US2] 更新 tests/integration/test_engine.py 验证滚动状态更新链
 
-- [x] T074 [US1] 实现 src/models/finance.py::compute_gate_revenue() (F2) ✅
-- [x] T075 [P] [US1] 实现 src/models/finance.py::compute_merch_revenue() (F3) ✅
-- [x] T076 [P] [US1] 实现 src/models/finance.py::compute_venue_revenue() (F4) ✅
-- [x] T077 [US1] 实现 src/models/finance.py::compute_total_revenue() (F5) ✅
-- [x] T078 [P] [US1] 实现 src/models/finance.py::compute_salary_cost() (F6) ✅
-- [x] T079 [US1] 实现 src/models/finance.py::compute_luxury_tax() (F7) ✅
-- [x] T080 [P] [US1] 实现 src/models/finance.py::compute_operating_cost() (F8) ✅
-- [x] T081 [US1] 实现 src/models/finance.py::compute_total_cost() (F9) ✅
-- [x] T082 [US1] 实现 src/models/finance.py::compute_ebitda() (F10) ✅ (合并到 compute_profit)
-- [x] T083 [US1] 实现 src/models/finance.py::compute_profit() (F11) ✅
+### Implementation for User Story 2
 
-### 单元测试
+- [X] T014 [US2] 替换 src/models/dynamics.py 中占位符更新逻辑为论文公式实现
+- [X] T015 [US2] 更新 src/engine/engine.py 的 step 流程使用修订后的状态更新
 
-- [x] T084 [P] 创建 tests/unit/test_performance.py 测试绩效公式 ✅ (15 tests passed)
-- [x] T085 [P] 创建 tests/unit/test_finance.py 测试财务公式 ✅ (15 tests passed)
-
-**Checkpoint**: 给定状态可计算绩效和利润 ✅
+**Checkpoint**: 滚动优化可按论文状态方程稳定运行
 
 ---
 
-## Phase 5: DRO 与 CVaR [User Stories 3-4]
+## Phase 5: User Story 3 - DRO 分布鲁棒优化 (Priority: P1)
 
-**Purpose**: 实现分布鲁棒优化和尾部风险约束
+**Goal**: 模糊集与最坏期望进入求解流程
 
-### 场景生成 [US3]
+**Independent Test**: DRO 解与确定性消融存在可测差异
 
-- [x] T086 [US3] 实现 src/scenarios/generator.py::ScenarioGenerator.generate() 使用 LHS ✅
-- [x] T087 [US3] 实现 src/scenarios/generator.py::ScenarioSet.expected_value() ✅
-- [x] T088 [US3] 实现 src/scenarios/generator.py::ScenarioSet.cvar() (Eq. 17-18) ✅
+### Tests for User Story 3
 
-### DRO 模糊集 [US3]
+- [X] T016 [P] [US3] 新增 tests/unit/test_ambiguity.py 覆盖最坏期望与矩约束
 
-- [x] T089 [US3] 实现 src/scenarios/ambiguity.py::MomentAmbiguitySet 构造 (Eq. 16) ✅
-- [x] T090 [US3] 实现 MomentAmbiguitySet.worst_case_expectation() ✅
+### Implementation for User Story 3
 
-### CVaR 约束 [US4]
+- [X] T017 [US3] 实现 src/scenarios/ambiguity.py::MomentAmbiguitySet.worst_case_expectation
+- [X] T018 [US3] 更新 src/models/performance.py::compute_injury_dro 接入模糊集
+- [X] T019 [US3] 更新 src/solver/objective.py 将 DRO 内层最坏期望接入目标
 
-- [x] T091 [US4] 实现 src/solver/constraints.py::cvar_main_constraint() (Eq. 17) ✅
-- [x] T092 [US4] 实现 src/solver/constraints.py::cvar_aux_constraint() (Eq. 18) ✅
-- [x] T093 [US4] 实现 src/solver/constraints.py::cvar_budget_constraint() (C3) ✅ (合并到 CVaR 计算)
-
-### 其他约束
-
-- [x] T094 [P] 实现 src/solver/constraints.py::liquidity_constraint() (C1) ✅ (合并到 check_feasibility)
-- [x] T095 [P] 实现 src/solver/constraints.py::dscr_constraint() (C2) ✅ (合并到 check_feasibility)
-- [x] T096 [P] 实现 src/solver/constraints.py::roster_size_constraint() (C4) ✅
-- [x] T097 [P] 实现 src/solver/constraints.py::salary_cap_constraint() (C5) ✅
-- [x] T098 [P] 实现 src/solver/constraints.py::apron_constraint() (C6) ✅ (合并到 luxury_tax)
-
-### 单元测试
-
-- [x] T099 [P] 创建 tests/unit/test_scenarios.py 测试场景生成 ✅ (合并到 test_constraints.py)
-- [x] T100 [P] 创建 tests/unit/test_constraints.py 测试约束公式 ✅ (14 tests passed)
-
-**Checkpoint**: 场景集可生成，CVaR 约束可构建 ✅
+**Checkpoint**: DRO 内层最坏期望参与优化
 
 ---
 
-## Phase 6: Proximal Bundle Method [User Story 5]
+## Phase 6: User Story 4 - CVaR 尾部风险预算控制 (Priority: P1)
 
-**Purpose**: 实现完整的求解算法
+**Goal**: CVaR 预算约束作为硬约束，输出影子价格
 
-### 目标函数
+**Independent Test**: 高伤病场景下 CVaR 激活率与 $\lambda_{\text{CVaR}}$ 可被观测
 
-- [x] T101 [US5] 实现 src/solver/objective.py::build_objective() (Eq. O1) ✅ (compute_objective)
+### Tests for User Story 4
 
-### Lagrangian 松弛
+- [X] T020 [P] [US4] 更新 tests/unit/test_constraints.py 覆盖 CVaR 预算硬约束
 
-- [x] T102 [US5] 实现 src/solver/lagrangian.py::compute_lagrangian() (L1) ✅ (合并到 bundle.py)
-- [x] T103 [US5] 实现 src/solver/lagrangian.py::LagrangianRelaxation 类 ✅ (合并到 ProximalBundleMethod)
+### Implementation for User Story 4
 
-### 子问题求解
+- [X] T021 [US4] 实现 src/solver/constraints.py 的 CVaR 预算约束与对偶变量提取
+- [X] T022 [US4] 更新 src/solver/objective.py 移除将 CVaR 作为目标项的近似
+- [X] T023 [US4] 更新 src/engine/engine.py 计算并输出 $\lambda_{\text{CVaR}}$ 与激活率
 
-- [x] T104 [US5] 实现 src/solver/subproblems.py::solve_subproblem() (B2) ✅ (合并到 bundle.py)
-- [x] T105 [US5] 实现 SubproblemSolver 用于 6 个决策模块 ✅ (合并到 ProximalBundleMethod)
-
-### Bundle Method
-
-- [x] T106 [US5] 实现 src/solver/bundle.py::Bundle 类管理切割平面 ✅ (BundleElement)
-- [x] T107 [US5] 实现 bundle_master_step() QP 主问题 (B1) ✅ (合并到 ProximalBundleMethod.step)
-- [x] T108 [US5] 实现 ProximalBundleMethod.step() 单次迭代 ✅
-- [x] T109 [US5] 实现 ProximalBundleMethod.solve() 完整求解流程 ✅
-
-### 可行性恢复
-
-- [x] T110 [US5] 实现 src/solver/feasibility.py::feasibility_pump() (F1) ✅ (合并到 bundle.py::project_feasible)
-
-### 单元测试
-
-- [x] T111 [P] 创建 tests/unit/test_bundle.py 测试 Bundle Method ✅ (14 tests passed)
-
-**Checkpoint**: 给定状态和场景可求解最优决策 ✅
+**Checkpoint**: CVaR 预算约束生效且输出符合论文要求
 
 ---
 
-## Phase 7: 决策引擎集成 [User Stories 1-2]
+## Phase 7: User Story 5 - Proximal Bundle Method 求解算法 (Priority: P2)
 
-**Purpose**: 整合所有模块，实现完整的决策引擎
+**Goal**: 实现真实 Bundle 主 QP、Lagrangian 松弛与子问题分解
 
-### 输入加载
+**Independent Test**: 迭代收敛且 $\|\mathbf{d}_k\| < \epsilon$
 
-- [x] T112 [US8] 实现 src/engine/inputs.py::InputParameters.from_yaml() ✅ (在 params.py 中)
-- [x] T113 [US8] 实现 src/engine/inputs.py::InputParameters.validate() ✅
+### Tests for User Story 5
 
-### 模拟数据
+- [X] T024 [P] [US5] 更新 tests/unit/test_bundle.py 覆盖主 QP 与对偶更新
 
-- [x] T114 [P] 实现 src/data/mock/players.py::generate_mock_players() ✅
-- [x] T115 [P] 实现 src/data/mock/macro.py::generate_mock_macro() ✅
-- [x] T116 [P] 实现 src/data/mock/scenarios.py::generate_mock_scenarios() ✅
+### Implementation for User Story 5
 
-### 引擎主类
+- [X] T025 [US5] 实现 src/solver/bundle.py 的 Lagrangian 松弛与对偶变量结构
+- [X] T026 [US5] 实现 src/solver/bundle.py 的 Bundle 主 QP（CVXPY+HiGHS）
+- [X] T027 [US5] 实现 src/solver/bundle.py 的子问题分解与切割平面更新
+- [X] T028 [US5] 实现 src/solver/bundle.py 的可行性泵与整数修复流程
 
-- [x] T117 [US1] 实现 src/engine/engine.py::NYKADMSEngine.load_inputs() ✅
-- [x] T118 [US1] 实现 NYKADMSEngine.create_initial_state() ✅ (在 load_inputs 中)
-- [x] T119 [US1] 实现 NYKADMSEngine.solve() 单月求解 ✅
-- [x] T120 [US2] 实现 NYKADMSEngine.step() 执行决策并更新状态 ✅
-
-### 滚动优化
-
-- [x] T121 [US2] 实现 src/engine/rolling_horizon.py::RollingHorizonOptimizer.run() ✅ (NYKADMSEngine.run_horizon)
-
-### 输出格式化
-
-- [x] T122 [US1] 实现 src/engine/output.py::Year1ActionPlan.to_markdown() ✅
-- [x] T123 [US1] 实现 Year1ActionPlan.to_json() ✅
-- [x] T124 [US1] 实现 NYKADMSEngine.generate_action_plan() ✅ (get_year1_plan)
-
-### 集成测试
-
-- [x] T125 创建 tests/integration/test_engine.py 决策引擎端到端测试 ✅ (22 tests passed)
-- [x] T126 创建 tests/integration/test_rolling.py 滚动优化测试 ✅ (合并到 test_engine.py)
-
-**Checkpoint**: 完整决策引擎可运行，输出 Year-1 Action Plan ✅
+**Checkpoint**: Proximal Bundle Method 可按论文步骤运行
 
 ---
 
-## Phase 8: w* 搜索实现（权重校准）[User Story 6]
+## Phase 8: User Story 6 - 权重 w 内生校准 (Priority: P2)
 
-**Purpose**: 实现权重 $w$ 的内生校准，找到满足竞争力约束的最小可行 $w^*$
+**Goal**: 网格搜索 $w^*$ 使用完整 RH-SMIP 求解器
 
-**Goal**: 使用完整求解器，网格搜索 $w \in [0,1]$，返回最小可行 $w^*$
+**Independent Test**: 返回满足竞争力约束的最小 $w$
 
-**Independent Test**: 验证网格搜索遍历所有候选 $w$，返回满足约束的最小值
+### Tests for User Story 6
 
-**前置依赖**: Phase 7（完整决策引擎）必须先完成
+- [X] T029 [P] [US6] 更新 tests/unit/test_calibration.py 覆盖完整求解器调用
 
-### 核心 w* 网格搜索 (FR-G02)
+### Implementation for User Story 6
 
-- [x] T127 [US6] 实现 src/solver/calibration.py::WStarSearch 类：网格搜索框架 ✅
-- [x] T128 [US6] 实现 WStarSearch.evaluate_w(): 对给定 $w$ 调用完整 RH-SMIP 求解器，评估 24 个月内 $S_{sat} \geq 0.48$ 是否满足 ✅
-- [x] T129 [US6] 实现 WStarSearch.grid_search(): 网格搜索 $w \in \{0, 0.05, 0.10, ..., 1.0\}$，返回最小可行 $w^*$ ✅
-- [x] T130 [US6] 实现 WStarSearch.run(): 完整校准流程（调用引擎 + 网格搜索 + 返回 $w^*$） ✅
+- [X] T030 [US6] 更新 src/solver/calibration.py 以 CVXPY 求解器评估 $w$
 
-### 单元测试
-
-- [x] T131 [P] [US6] 创建 tests/unit/test_calibration.py::test_grid_search_all_candidates ✅
-- [x] T132 [P] [US6] 创建 tests/unit/test_calibration.py::test_evaluate_w_uses_full_solver ✅
-
-**Checkpoint**: w* 网格搜索可运行，调用完整求解器评估每个候选 w ✅
+**Checkpoint**: $w^*$ 校准使用完整求解器输出
 
 ---
 
-## Phase 9: 基线对比 [User Story 7]
+## Phase 9: User Story 7 - 基线对比实验 (Priority: P2)
 
-**Purpose**: 实现三种基线策略并进行对比
+**Goal**: 基线与主模型统一输出 M1/M2/M3 与 $\lambda_{\text{CVaR}}$
 
-### 基线实现
+**Independent Test**: 同输入下输出包含 M1/M2/M3 与风险诊断
 
-- [x] T133 [US7] 实现 src/baselines/greedy_win.py::GreedyWinBaseline.run() (w=0) ✅ (run_horizon)
-- [x] T134 [US7] 实现 src/baselines/profit_first.py::ProfitFirstBaseline.run() (w=1) ✅ (run_horizon)
-- [x] T135 [US7] 实现 src/baselines/deterministic.py::DeterministicBaseline.run() (无 DRO/CVaR) ✅ (run_horizon)
+### Tests for User Story 7
 
-### 评估指标
+- [X] T031 [P] [US7] 更新 tests/integration/test_baselines.py 覆盖 M3 与 $\lambda_{\text{CVaR}}$
 
-- [x] T136 [US7] 实现 src/baselines/metrics.py::compute_m1_profit() (M1) ✅ (compute_m1_expected_profit)
-- [x] T137 [P] [US7] 实现 compute_m2_competitiveness() (M2) ✅ (compute_m2_win_probability)
-- [x] T138 [P] [US7] 实现 compute_m3_tail_violation() (M3) ✅ (compute_m3_cvar_ratio)
+### Implementation for User Story 7
 
-### 对比实验
+- [X] T032 [US7] 更新 src/baselines/metrics.py 输出 CVaR 激活率与 $\lambda_{\text{CVaR}}$
+- [X] T033 [US7] 更新 src/baselines/comparison.py 统一打印与报告字段
 
-- [x] T139 [US7] 创建 src/baselines/comparison.py 运行全部基线对比 ✅
-
-### 集成测试
-
-- [x] T140 创建 tests/integration/test_baselines.py 基线对比测试 ✅
-
-**Checkpoint**: 可运行全部基线并输出 M1, M2, M3 对比结果
+**Checkpoint**: 基线对比输出满足论文指标
 
 ---
 
-## Phase 10: Polish & 验证
+## Phase 10: User Story 8 - 完整输入参数加载 (Priority: P2)
 
-**Purpose**: 文档完善、代码清理、最终验证
+**Goal**: Table A1 输入参数完整校验
 
-- [x] T141 [P] 更新 specs/001-nyk-adms-model/contracts/formula-mapping.md 填写实际代码行号 ✅
-- [x] T142 [P] 创建 docs/formula-mapping.md 副本到 docs/ 目录 ✅
-- [x] T143 [P] 创建 README.md 项目说明 ✅ (已存在完整 README)
-- [x] T144 运行 specs/001-nyk-adms-model/quickstart.md 验证所有步骤 ✅
-- [x] T145 代码清理：移除所有剩余的 NotImplementedError ✅ (无需清理)
-- [x] T146 运行完整测试套件 pytest tests/ -v ✅ (119 passed)
-- [x] T147 [P] 添加类型注解检查 mypy src/ ✅ (88 type hints warnings, 功能正常)
+**Independent Test**: 缺失参数时阻断求解并给出提示
+
+### Tests for User Story 8
+
+- [X] T034 [P] [US8] 更新 tests/unit/test_inputs.py 覆盖缺失参数校验
+
+### Implementation for User Story 8
+
+- [X] T035 [US8] 更新 src/engine/inputs.py 补齐 Table A1 参数加载与校验
+
+**Checkpoint**: 输入参数完整性可验证
 
 ---
 
-## Phase 11: 极端场景测试
+## Phase 11: Polish & Cross-Cutting Concerns
 
-**Purpose**: 测试边界条件和极端场景，确保系统鲁棒性
+**Purpose**: 全局一致性与交付验证
 
-- [x] T148 创建 tests/integration/test_edge_cases.py 极端场景测试套件 ✅ (12 tests passed)
-- [x] T149 实现测试: 球员全部受伤场景 (Dur_{i,t}^\omega < \tau 对所有 i) ✅
-- [x] T150 实现测试: CVaR 约束激活率超过 50% 场景 ✅
-
-**Checkpoint**: 系统在极端场景下行为符合预期（降级处理或报告不可行） ✅
+- [X] T036 [P] 更新 specs/001-nyk-adms-model/contracts/formula-mapping.md 补齐行号与状态
+- [X] T037 [P] 更新 docs/formula-mapping.md 与 specs 映射一致
+- [X] T038 [P] 更新 specs/001-nyk-adms-model/quickstart.md 的修订运行步骤
+- [X] T039 运行 pytest tests/ -v 并记录结果到 docs/（新增）
+- [X] T040 运行性能基准脚本并记录 SC-001 结果到 docs/（新增）
+- [X] T041 [P] 新增公式注释一致性扫描或清单核验任务（对应 FR-J01）
 
 ---
 
@@ -359,76 +215,37 @@
 
 ### Phase Dependencies
 
-```text
-Phase 1 (结构) ──> Phase 2 (Foundational) ──> Phase 3 (状态) ──> Phase 4 (模型)
-                                                                      │
-                                                                      v
-                                              Phase 5 (DRO/CVaR) ──> Phase 6 (求解算法)
-                                                                      │
-                                                                      v
-                                              Phase 7 (引擎) ──> Phase 8 (w* 网格搜索)
-                                                                      │
-                                                                      v
-                                              Phase 9 (基线) ──> Phase 10 (Polish)
-```
+- Setup (Phase 1) → Foundational (Phase 2) → P1 User Stories (Phase 3–6) → P2 User Stories (Phase 7–10) → Polish (Phase 11)
 
-**关键依赖说明**:
-- Phase 8 (w* 搜索) **必须**在 Phase 7 (引擎) 之后，因为需要完整求解器来评估每个 $w$ 的可行性
-- 这确保了网格搜索使用真正的 RH-SMIP 求解器，而非启发式近似
+### User Story Dependencies
 
-### 并行机会
-
-**Phase 1**: 所有 [P] 标记的任务可并行（约 35 个文件可同时创建）
-
-**Phase 2**: T043-T048 可并行准备依赖，然后 T049-T052 顺序执行
-
-**Phase 3-4**: 模型函数大部分可并行
-
-**Phase 5-6**: 场景/约束可并行，Bundle Method 顺序
-
-**Phase 7**: 输入/输出可并行，引擎顺序
+- US1/US2/US3/US4 依赖 Foundational
+- US5 依赖 US3/US4 的约束与目标接口
+- US6 依赖 US5 求解器完成
+- US7 依赖 US1 与 US4 的输出字段
+- US8 可并行于 US5–US7，但需在最终交付前完成
 
 ---
 
-## Task Summary
+## Parallel Example: User Story 3
 
-| Phase | 描述 | 任务数 | 预计工作量 |
-|-------|------|--------|------------|
-| 1 | 项目结构搭建 | 42 | 4h |
-| 2 | Foundational | 6 | 2h |
-| 3 | 状态与更新 | 15 | 4h |
-| 4 | 绩效与财务 | 16 | 6h |
-| 5 | DRO 与 CVaR | 15 | 6h |
-| 6 | Proximal Bundle | 11 | 8h |
-| 7 | 引擎集成 | 15 | 6h |
-| 8 | **w* 网格搜索** | 6 | 4h |
-| 9 | 基线对比 | 8 | 4h |
-| 10 | Polish | 7 | 2h |
-| 11 | 极端场景测试 | 3 | 2h |
-| **合计** | | **151** | **~50h** |
+- [ ] T016 [P] [US3] 新增 tests/unit/test_ambiguity.py 覆盖最坏期望与矩约束
+- [ ] T017 [US3] 实现 src/scenarios/ambiguity.py::MomentAmbiguitySet.worst_case_expectation
+- [ ] T018 [US3] 更新 src/models/performance.py::compute_injury_dro 接入模糊集
 
 ---
 
 ## Implementation Strategy
 
-### MVP 交付顺序
+### MVP First (User Story 1 Only)
 
-1. **Phase 1 + 2**: 结构 + Foundational → 基础设施就绪
-2. **+ Phase 3 + 4**: 状态管理 + 模型 → 可计算绩效/利润
-3. **+ Phase 5 + 6**: DRO + 求解 → 可运行优化
-4. **+ Phase 7**: 引擎 → **完整求解器就绪，输出 Year-1 Action Plan**
-5. **+ Phase 8**: w* 网格搜索 → 权重自动校准（使用完整求解器）
-6. **+ Phase 9**: 基线 → 可论证优越性
-7. **+ Phase 10**: Polish → 生产就绪
+1. 完成 Phase 1–2（求解器/约束基础）
+2. 完成 US1 输出与诊断字段
+3. 独立验证 US1
 
-### 用户特别要求
+### Incremental Delivery
 
-- ✅ 跳过 conda 环境配置（已配好）
-- ✅ w* 搜索使用网格搜索（非二分搜索），依赖完整求解器（Phase 8）
-- ✅ 后续按规划推进
-
-### Constitution 合规性
-
-- ✅ FR-G02: 网格搜索 $w \in [0,1]$（非启发式二分搜索）
-- ✅ w* 校准依赖完整 RH-SMIP 求解器（Phase 7 后执行）
-- ✅ 无弱化启发式代替真实算法
+1. 完成 US2–US4（滚动/DRO/CVaR）
+2. 完成 US5–US6（Bundle + w*）
+3. 完成 US7–US8（基线/输入）
+4. 最终 Polish
