@@ -174,3 +174,41 @@ class TestStepState:
         # 现金应该更新
         expected_cash = sample_state.finance.cash + 100.0 - 80.0
         assert abs(new_state.finance.cash - expected_cash) < 1
+
+
+class TestRosterTransition:
+    """测试阵容变更与裁员死钱"""
+    
+    def test_apply_waive_creates_dead_money(self, sample_player):
+        """裁员应减少阵容并产生 dead money"""
+        from src.utils.roster_transition import apply_all_roster_changes
+        from src.core.state import PlayerState
+        from src.core.types import Decision, ContractDecision, Position, ContractType
+        
+        # 构造 15 人阵容
+        roster = {}
+        for i in range(15):
+            roster[f"p{i}"] = PlayerState(
+                player_id=f"p{i}",
+                name=f"Player {i}",
+                position=Position.PG,
+                age=25,
+                experience=3,
+                salary=10.0,
+                remaining_years=2,
+                pps=60.0,
+                potential=1.1,
+                durability=80.0,
+                contract_type=ContractType.STANDARD,
+            )
+        
+        decision = Decision(contract=ContractDecision(n_waive=2, n_min=0))
+        new_roster, _, dead_money_items = apply_all_roster_changes(
+            roster=roster,
+            decision=decision,
+            timestamp=0,
+        )
+        
+        # 最小阵容 14 人，最多裁 1 人
+        assert len(new_roster) == 14
+        assert len(dead_money_items) == 1

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 from src.core.state import State
 from src.core.types import Decision
-from src.core.params import FixedParameters
+from src.core.params import FixedParameters, ConfigurableParameters
 from src.scenarios.generator import ScenarioSet
 
 
@@ -432,6 +432,7 @@ def build_decision_bounds() -> Dict[str, Tuple[float, float]]:
         # Contract
         'y_ext': (0, 5),
         'n_min': (0, 10),
+        'n_waive': (0, 5),
         'r_bonus': (0.0, 0.3),
     }
 
@@ -443,6 +444,7 @@ def build_all_constraints(
     profit_scenarios: np.ndarray,
     params: FixedParameters,
     *,
+    config: Optional['ConfigurableParameters'] = None,
     ambiguity_set: Optional['MomentAmbiguitySet'] = None,
 ) -> Dict[str, float]:
     """
@@ -484,9 +486,13 @@ def build_all_constraints(
     
     # 竞争力约束 - FR-A08 修复: 使用完整链路计算
     from src.models.performance import (
-        compute_ts_raw, compute_chemistry, compute_ts_adj, 
-        compute_competitiveness, compute_injury_dro, compute_staff_effect,
-        wins_from_strength
+        compute_ts_raw,
+        compute_chemistry,
+        compute_ts_adj,
+        compute_competitiveness,
+        compute_injury_dro,
+        compute_staff_effect,
+        wins_from_strength,
     )
     
     ts_raw = compute_ts_raw(state.roster)
@@ -499,6 +505,7 @@ def build_all_constraints(
         ambiguity_set=ambiguity_set,  # 传递 DRO 模糊集
     )
     staff_effect = compute_staff_effect(
+        coach_score=config.coach_effect if config is not None else 1.0,
         win_rate_recent=state.chemistry.win_rate_recent,
     )
     
@@ -506,7 +513,10 @@ def build_all_constraints(
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff_effect)
     
     # 从 ts_adj 计算 wins，再计算 competitiveness (S_sat)
-    wins = wins_from_strength(ts_adj)
+    if config is not None:
+        wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+    else:
+        wins = wins_from_strength(ts_adj)
     competitiveness = compute_competitiveness(wins)
     
     violations['competitiveness'] = competitiveness_constraint(
@@ -516,13 +526,24 @@ def build_all_constraints(
         t0=params.T0,
     )
     
-    # CVaR 约束检查
+    # CVaR 约束检查 (硬约束)
     cvar, var = cvar_value(
         profit_scenarios=profit_scenarios,
         probabilities=scenario_set.get_probabilities(),
         alpha=params.alpha,
     )
-    violations['cvar'] = -cvar  # 存储 CVaR 值（越大越好，负值表示亏损）
+    violations['cvar'] = -cvar  # 诊断项
+    
+    roster_salaries = np.array([p.salary for p in state.roster.values()])
+    durability_scenarios = scenario_set.get_durability_matrix(state.roster)
+    cvar_result = cvar_budget_constraint(
+        roster_salaries=roster_salaries,
+        durability_scenarios=durability_scenarios,
+        alpha=params.alpha,
+        eta=params.eta,
+        cap=state.finance.salary_cap,
+    )
+    violations['cvar_budget'] = max(0.0, -cvar_result.budget_slack)
     
     return violations
 

@@ -309,14 +309,14 @@ class TestProximalBundleMethod:
         """测试 solve 返回 SolverResult"""
         # 配置 mocks
         mock_bounds.return_value = {
-            f'x{i}': (0.0, 1.0) for i in range(17)
+            f'x{i}': (0.0, 1.0) for i in range(18)
         }
         mock_objective.return_value = (100.0, {
             'expected_profit': 50.0,
             'cvar': 40.0,
             'worst_case_profit': 30.0,
         })
-        mock_subgradient.return_value = np.zeros(17)
+        mock_subgradient.return_value = np.zeros(18)
         
         # 配置低迭代次数
         config = BundleConfig(max_iter=2, tol=1e-10)
@@ -351,13 +351,13 @@ class TestProximalBundleMethod:
         mock_scenario_set,
     ):
         """测试 solve 更新 bundle"""
-        mock_bounds.return_value = {f'x{i}': (0.0, 1.0) for i in range(17)}
+        mock_bounds.return_value = {f'x{i}': (0.0, 1.0) for i in range(18)}
         mock_objective.return_value = (100.0, {
             'expected_profit': 50.0,
             'cvar': 40.0,
             'worst_case_profit': 30.0,
         })
-        mock_subgradient.return_value = np.zeros(17)
+        mock_subgradient.return_value = np.zeros(18)
         
         config = BundleConfig(max_iter=3)
         solver = ProximalBundleMethod(config=config)
@@ -385,13 +385,13 @@ class TestProximalBundleMethod:
         mock_scenario_set,
     ):
         """测试 solve 记录历史"""
-        mock_bounds.return_value = {f'x{i}': (0.0, 1.0) for i in range(17)}
+        mock_bounds.return_value = {f'x{i}': (0.0, 1.0) for i in range(18)}
         mock_objective.return_value = (100.0, {
             'expected_profit': 50.0,
             'cvar': 40.0,
             'worst_case_profit': 30.0,
         })
-        mock_subgradient.return_value = np.zeros(17)
+        mock_subgradient.return_value = np.zeros(18)
         
         config = BundleConfig(max_iter=5)
         solver = ProximalBundleMethod(config=config)
@@ -427,6 +427,7 @@ class TestGridSearchW:
         """创建模拟场景集"""
         mock = Mock(spec=ScenarioSet)
         mock.size = 10
+        mock.scenarios = [Mock() for _ in range(10)]
         return mock
     
     @patch.object(ProximalBundleMethod, 'solve')
@@ -455,6 +456,7 @@ class TestGridSearchW:
             w_min=0.0,
             w_max=1.0,
             w_step=0.25,
+            verbose=False,
         )
         
         # 应该调用 5 次: w = 0.0, 0.25, 0.5, 0.75, 1.0
@@ -471,7 +473,7 @@ class TestGridSearchW:
         # 模拟不同 w 对应不同目标值
         objectives = {0.0: 80.0, 0.25: 90.0, 0.5: 100.0, 0.75: 95.0, 1.0: 85.0}
         
-        def solve_side_effect(state, scenario_set, w, params, config):
+        def solve_side_effect(state, scenario_set, w, params, config, **kwargs):
             result = Mock(spec=SolverResult)
             result.objective_value = objectives.get(round(w, 2), 50.0)
             result.expected_profit = 50.0
@@ -491,6 +493,7 @@ class TestGridSearchW:
             w_min=0.0,
             w_max=1.0,
             w_step=0.25,
+            verbose=False,
         )
         
         # 最优应该是 w=0.5，目标值=100

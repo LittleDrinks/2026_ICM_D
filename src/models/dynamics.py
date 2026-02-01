@@ -374,6 +374,14 @@ def step_state(
         delta_t_months=delta_t_months,
     )
     new_state.finance.cumulative_profit += (revenue - cost)
+
+    # 更新裁员死钱（按月递减）
+    updated_dead_money = []
+    for item in new_state.finance.dead_money:
+        item.months_remaining = max(0, item.months_remaining - delta_t_months)
+        if item.months_remaining > 0:
+            updated_dead_money.append(item)
+    new_state.finance.dead_money = updated_dead_money
     
     # 更新化学反应 (Eq. 7-8)
     new_state.chemistry.days_stable = update_days_stable(

@@ -5,7 +5,7 @@
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 import numpy as np
 
 from .types import Position, ContractType
@@ -111,6 +111,19 @@ class ChemistryState:
 
 
 @dataclass
+class DeadMoneyItem:
+    """
+    裁员/放弃合同产生的死钱
+    
+    Attributes:
+        annual_hit: 年度工资帽占用 ($M/年)
+        months_remaining: 剩余月数
+    """
+    annual_hit: float
+    months_remaining: int
+
+
+@dataclass
 class FinancialState:
     """
     财务/资产负债状态 (Eq. 8-9)
@@ -122,10 +135,12 @@ class FinancialState:
         salary_cap: 当前工资帽 Cap_t ($M)
         luxury_tax_threshold: 奢侈税阈值 ($M)
         apron: 硬上限 apron ($M)
+        dead_money: 裁员死钱列表
     """
     cash: float = 50.0
     debt: float = 100.0
     cumulative_profit: float = 0.0
+    dead_money: List[DeadMoneyItem] = field(default_factory=list)
     
     # 联盟参数 (时变)
     salary_cap: float = 140.0
@@ -136,6 +151,8 @@ class FinancialState:
         """验证参数范围"""
         assert self.cash >= 0, f"cash must be >= 0, got {self.cash}"
         assert self.debt >= 0, f"debt must be >= 0, got {self.debt}"
+        if self.dead_money is None:
+            self.dead_money = []
 
 
 @dataclass
@@ -218,7 +235,9 @@ class State:
     @property
     def total_salary(self) -> float:
         """阵容总薪资 ($M)"""
-        return sum(p.salary for p in self.roster.values())
+        roster_salary = sum(p.salary for p in self.roster.values())
+        dead_money_annual = sum(item.annual_hit for item in self.finance.dead_money)
+        return roster_salary + dead_money_annual
     
     @property
     def roster_size(self) -> int:

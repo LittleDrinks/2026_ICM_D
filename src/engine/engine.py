@@ -261,9 +261,16 @@ class NYKADMSEngine:
             scenario.injury_rates,
             ambiguity_set=self.ambiguity_set,
         )
-        staff = compute_staff_effect()
+        staff = compute_staff_effect(
+            coach_score=self.params.configurable.coach_effect,
+            win_rate_recent=state.chemistry.win_rate_recent,
+        )
         ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
-        wins = wins_from_strength(ts_adj)
+        wins = wins_from_strength(
+            ts_adj,
+            a0=self.params.configurable.a0,
+            a1=self.params.configurable.a1,
+        )
         
         # 计算收入和成本
         revenue = compute_total_revenue(state, decision, wins)
@@ -276,9 +283,13 @@ class NYKADMSEngine:
         monthly_losses = int(games_per_month - monthly_wins)
         
         # 状态更新
-        roster_changed = (decision.trade.n_st > 0 or 
-                         decision.acquisition.y_star or
-                         decision.contract.y_ext > 0)
+        roster_changed = (
+            decision.trade.n_st > 0 or
+            decision.acquisition.y_star or
+            decision.contract.y_ext > 0 or
+            decision.contract.n_min > 0 or
+            decision.contract.n_waive > 0
+        )
         
         # 场景伤病事件
         scenario_injuries = {
@@ -286,8 +297,20 @@ class NYKADMSEngine:
             for pid, rate in scenario.injury_rates.items()
         }
         
+        # 应用阵容变更（用于下一期状态）
+        from src.utils.roster_transition import apply_all_roster_changes
+        state_for_update = state.copy()
+        updated_roster, _, dead_money_items = apply_all_roster_changes(
+            roster=state_for_update.roster,
+            decision=decision,
+            apron=state_for_update.finance.apron,
+            timestamp=state_for_update.t,
+        )
+        state_for_update.roster = updated_roster
+        state_for_update.finance.dead_money.extend(dead_money_items)
+        
         new_state = step_state(
-            state=state,
+            state=state_for_update,
             decision=decision,
             revenue=revenue,
             cost=cost,

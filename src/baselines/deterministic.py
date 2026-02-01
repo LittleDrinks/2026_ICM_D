@@ -17,7 +17,12 @@ from src.scenarios.generator import ScenarioSet
 from src.solver.objective import SolverResult, compute_scenario_objectives
 from src.models.finance import compute_profit
 from src.models.performance import (
-    compute_ts_raw, compute_chemistry, compute_ts_adj, wins_from_strength
+    compute_ts_raw,
+    compute_chemistry,
+    compute_injury_dro,
+    compute_staff_effect,
+    compute_ts_adj,
+    wins_from_strength,
 )
 
 
@@ -80,8 +85,21 @@ class DeterministicBaseline:
                 # 计算确定性利润
                 ts_raw = compute_ts_raw(state.roster)
                 chem = compute_chemistry(state.chemistry)
-                ts_adj = compute_ts_adj(ts_raw, chem, 1.0, 1.0)
-                wins = wins_from_strength(ts_adj)
+                median_scenario = scenario_set.scenarios[scenario_set.size // 2] if scenario_set else None
+                injury_dro = compute_injury_dro(
+                    roster=state.roster,
+                    scenario_injury_rates=median_scenario.injury_rates if median_scenario else None,
+                )
+                staff = compute_staff_effect(
+                    coach_score=self.params.configurable.coach_effect,
+                    win_rate_recent=state.chemistry.win_rate_recent,
+                )
+                ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+                wins = wins_from_strength(
+                    ts_adj,
+                    a0=self.params.configurable.a0,
+                    a1=self.params.configurable.a1,
+                )
                 
                 profit = compute_profit(state, decision, wins)
                 
@@ -147,19 +165,52 @@ class DeterministicBaseline:
             # 状态更新
             ts_raw = compute_ts_raw(state.roster)
             chem = compute_chemistry(state.chemistry)
-            ts_adj = compute_ts_adj(ts_raw, chem, 1.0, 1.0)
-            wins = wins_from_strength(ts_adj)
+            median_scenario = scenario_set.scenarios[scenario_set.size // 2]
+            injury_dro = compute_injury_dro(
+                roster=state.roster,
+                scenario_injury_rates=median_scenario.injury_rates,
+            )
+            staff = compute_staff_effect(
+                coach_score=self.params.configurable.coach_effect,
+                win_rate_recent=state.chemistry.win_rate_recent,
+            )
+            ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+            wins = wins_from_strength(
+                ts_adj,
+                a0=self.params.configurable.a0,
+                a1=self.params.configurable.a1,
+            )
             
             revenue = compute_total_revenue(state, result.decision, wins)
             cost = compute_total_cost(state, result.decision)
             
+            from src.utils.roster_transition import apply_all_roster_changes
+            state_for_update = state.copy()
+            updated_roster, _, dead_money_items = apply_all_roster_changes(
+                roster=state_for_update.roster,
+                decision=result.decision,
+                apron=state_for_update.finance.apron,
+                timestamp=state_for_update.t,
+            )
+            state_for_update.roster = updated_roster
+            state_for_update.finance.dead_money.extend(dead_money_items)
+            
+            roster_changed = (
+                result.decision.trade.n_st > 0 or
+                result.decision.acquisition.y_star or
+                result.decision.contract.y_ext > 0 or
+                result.decision.contract.n_min > 0 or
+                result.decision.contract.n_waive > 0
+            )
+            
             state = step_state(
-                state=state,
+                state=state_for_update,
                 decision=result.decision,
                 revenue=revenue,
                 cost=cost,
                 games_won=int(wins / 12),
                 games_lost=int((82 - wins) / 12),
+                roster_changed=roster_changed,
             )
         
         return results

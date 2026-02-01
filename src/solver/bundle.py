@@ -326,12 +326,25 @@ class ProximalBundleMethod:
         
         # 计算约束违反量（用于对偶更新）
         from src.solver.constraints import cvar_value
-        from src.models.performance import compute_ts_raw, compute_chemistry, compute_ts_adj, compute_competitiveness
+        from src.models.performance import (
+            compute_ts_raw,
+            compute_chemistry,
+            compute_injury_dro,
+            compute_staff_effect,
+            compute_ts_adj,
+            wins_from_strength,
+            compute_competitiveness,
+        )
         
         # 计算 CVaR 预算违反量
+        profit_scenarios = details.get('profit_scenarios', np.array([f_val]))
+        scenario_probs = details.get(
+            'scenario_probabilities',
+            np.ones(len(profit_scenarios)) / max(1, len(profit_scenarios)),
+        )
         cvar_val, _ = cvar_value(
-            profit_scenarios=details.get('profit_scenarios', np.array([f_val])),
-            probabilities=np.ones(1) if 'profit_scenarios' not in details else np.ones(len(details['profit_scenarios'])) / len(details['profit_scenarios']),
+            profit_scenarios=profit_scenarios,
+            probabilities=scenario_probs,
             alpha=0.95,
         )
         cvar_budget = params.eta * state.finance.salary_cap if hasattr(params, 'eta') else 0.25 * state.finance.salary_cap
@@ -340,8 +353,14 @@ class ProximalBundleMethod:
         # 计算竞争力违反量
         ts_raw = compute_ts_raw(state.roster)
         chem = compute_chemistry(state.chemistry)
-        ts_adj = compute_ts_adj(ts_raw, chem, 1.0, 1.0)
-        competitiveness = compute_competitiveness(ts_adj)
+        injury_dro = compute_injury_dro(state.roster)
+        staff = compute_staff_effect(
+            coach_score=config.coach_effect,
+            win_rate_recent=state.chemistry.win_rate_recent,
+        )
+        ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+        wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+        competitiveness = compute_competitiveness(wins)
         s_min = params.S_min if hasattr(params, 'S_min') else 0.48
         comp_violation = max(0, s_min - competitiveness)
         
@@ -459,8 +478,13 @@ def grid_search_w(
     
     # 导入竞争力计算函数
     from src.models.performance import (
-        compute_ts_raw, compute_chemistry, compute_ts_adj, 
-        wins_from_strength, compute_competitiveness
+        compute_ts_raw,
+        compute_chemistry,
+        compute_injury_dro,
+        compute_staff_effect,
+        compute_ts_adj,
+        wins_from_strength,
+        compute_competitiveness,
     )
     
     for i, w in enumerate(w_values):
@@ -476,8 +500,17 @@ def grid_search_w(
         # 计算竞争力 S_sat (Eq. 22)
         ts_raw = compute_ts_raw(state.roster)
         chem = compute_chemistry(state.chemistry)
-        ts_adj = compute_ts_adj(ts_raw, chem, 1.0, 1.0)
-        wins = wins_from_strength(ts_adj)
+        median_scenario = scenario_set.scenarios[scenario_set.size // 2]
+        injury_dro = compute_injury_dro(
+            roster=state.roster,
+            scenario_injury_rates=median_scenario.injury_rates,
+        )
+        staff = compute_staff_effect(
+            coach_score=config.coach_effect,
+            win_rate_recent=state.chemistry.win_rate_recent,
+        )
+        ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+        wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
         s_sat = compute_competitiveness(wins)
         
         # 检查竞争力可行性
@@ -669,6 +702,7 @@ def fix_integer_solution(
         contract=ContractDecision(
             y_ext=max(0, min(5, int(np.round(decision.contract.y_ext)))),
             n_min=max(0, min(10, int(np.round(decision.contract.n_min)))),
+            n_waive=max(0, min(5, int(np.round(decision.contract.n_waive)))),
             r_bonus=decision.contract.r_bonus,
         ),
     )

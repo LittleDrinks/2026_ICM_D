@@ -156,10 +156,21 @@ class WStarSearch:
             # 计算胜场数 (修复 I4: 正确计算胜场再传入 compute_competitiveness)
             ts_raw = compute_ts_raw(state.roster)
             chem = compute_chemistry(state.chemistry)
-            injury_dro = compute_injury_dro(state.roster)
-            staff = compute_staff_effect()
+            median_scenario = scenario_set.scenarios[scenario_set.size // 2]
+            injury_dro = compute_injury_dro(
+                roster=state.roster,
+                scenario_injury_rates=median_scenario.injury_rates,
+            )
+            staff = compute_staff_effect(
+                coach_score=self.params.configurable.coach_effect,
+                win_rate_recent=state.chemistry.win_rate_recent,
+            )
             ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
-            wins = wins_from_strength(ts_adj)  # Eq. 3: Wins = a0 + a1 * TS_adj
+            wins = wins_from_strength(
+                ts_adj,
+                a0=self.params.configurable.a0,
+                a1=self.params.configurable.a1,
+            )  # Eq. 3: Wins = a0 + a1 * TS_adj
             
             # 计算竞争力饱和度 S_sat (Eq. 22)
             s_sat = compute_competitiveness(wins)  # 修复 I4: 传入 wins 而不是 (roster, chemistry, w)

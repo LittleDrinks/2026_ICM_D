@@ -25,6 +25,8 @@ except ImportError:
     CVXPY_AVAILABLE = False
     cp = None
 
+from src.solver.constraints import build_cvar_budget_constraints_cvxpy
+
 
 class CVXPYSolverStatus(Enum):
     """CVXPY 求解状态枚举"""
@@ -606,3 +608,37 @@ def list_available_solvers() -> List[str]:
             pass
     
     return available
+
+
+def add_cvar_budget_constraints(
+    constraints: List['cp.Constraint'],
+    constraint_names: Dict[str, 'cp.Constraint'],
+    *,
+    zeta: 'cp.Variable',
+    nu: 'cp.Variable',
+    roster_salaries: np.ndarray,
+    durability_scenarios: np.ndarray,
+    cap: float,
+    alpha: float = 0.95,
+    eta: float = 0.25,
+    tau: float = 0.5,
+) -> None:
+    """
+    向 CVXPY 问题添加 CVaR 预算硬约束 (Eq. 32-33)
+    """
+    if not CVXPY_AVAILABLE:
+        raise ImportError("CVXPY is required")
+    
+    cvar_constraints, name = build_cvar_budget_constraints_cvxpy(
+        zeta=zeta,
+        nu=nu,
+        roster_salaries=roster_salaries,
+        durability_scenarios=durability_scenarios,
+        cap=cap,
+        alpha=alpha,
+        eta=eta,
+        tau=tau,
+    )
+    constraints.extend(cvar_constraints)
+    if cvar_constraints:
+        constraint_names[name] = cvar_constraints[0]

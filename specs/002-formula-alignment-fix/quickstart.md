@@ -105,7 +105,7 @@ print(f"CVaR budget violation: {violations['cvar_budget']:.4f}")
 ### 7. 验证阵容转移 (SC-007, SC-008)
 
 ```python
-from src.utils.roster_transition import RosterTransition, PlayerGenerator
+from src.utils.roster_transition import RosterTransition, PlayerGenerator, apply_all_roster_changes
 from src.core.types import AcquisitionDecision, ContractDecision
 
 roster = create_test_roster(14)
@@ -123,6 +123,13 @@ decision = ContractDecision(y_ext=3, extension_targets=["p1"])
 new_roster, change = RosterTransition.apply_contract_extension(decision, roster)
 assert new_roster["p1"].remaining_years == 4, "续约应增加年限"
 print(f"Extended: {change.extended}")
+
+# 验证裁员死钱
+roster = create_test_roster(15)
+decision = ContractDecision(n_waive=1)
+new_roster, _, dead_money = apply_all_roster_changes(roster, decision)
+assert len(new_roster) == 14
+assert len(dead_money) == 1
 ```
 
 ### 8. 运行完整引擎

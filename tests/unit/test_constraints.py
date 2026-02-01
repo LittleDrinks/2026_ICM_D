@@ -186,6 +186,44 @@ class TestCVaRBudgetConstraint:
         # 函数应存在
         assert callable(build_cvar_budget_constraints_cvxpy)
 
+    def test_cvar_budget_violation_infeasible(self, sample_state, sample_decision, sample_params):
+        """CVaR 预算违反应导致不可行"""
+        from src.scenarios.generator import ScenarioParameters, ScenarioSet
+        
+        # 构造高伤病场景
+        player_ids = list(sample_state.roster.keys())
+        injury_rates = {pid: 1.0 for pid in player_ids}
+        injury_severity = {pid: 1.0 for pid in player_ids}
+        
+        scenarios = [
+            ScenarioParameters(
+                omega_id=0,
+                probability=0.5,
+                injury_rates=injury_rates,
+                injury_severity=injury_severity,
+            ),
+            ScenarioParameters(
+                omega_id=1,
+                probability=0.5,
+                injury_rates=injury_rates,
+                injury_severity=injury_severity,
+            ),
+        ]
+        scenario_set = ScenarioSet(scenarios=scenarios)
+        
+        profits = np.zeros(len(scenarios))
+        violations = build_all_constraints(
+            sample_state,
+            sample_decision,
+            scenario_set,
+            profits,
+            sample_params.fixed,
+        )
+        
+        assert "cvar_budget" in violations
+        is_feasible, _ = check_feasibility(violations)
+        assert not is_feasible
+
 
 class TestCheckFeasibility:
     """测试可行性检查"""
@@ -199,6 +237,7 @@ class TestCheckFeasibility:
             'debt': 0.0,
             'competitiveness': 0.0,
             'cvar': -5.0,  # CVaR 存储值
+            'cvar_budget': 0.0,
         }
         
         is_feasible, violated = check_feasibility(violations)
@@ -215,6 +254,7 @@ class TestCheckFeasibility:
             'debt': 100.0,  # 超过上限
             'competitiveness': 0.0,
             'cvar': -5.0,
+            'cvar_budget': 0.0,
         }
         
         is_feasible, violated = check_feasibility(violations)

@@ -27,6 +27,7 @@ import numpy as np
 from src.core.state import State, PlayerState
 from src.core.types import Decision, TicketingDecision, MerchDecision, VenueDecision
 from src.models.performance import compute_saturation
+from src.models.functions import f_demand, get_function
 
 
 def compute_macro_multiplier(
@@ -108,9 +109,12 @@ def compute_star_revenue(
     r_star_annual = 0.0
     
     for player in roster.values():
-        # B_{i,t} 使用 PPS 和经验组合作为代理
-        # 可修改：如有明确品牌分数输入，应使用实际值
-        b_it = player.pps * 0.7 + player.experience * 3.0
+        # 优先使用品牌分数输入
+        if player.brand is not None:
+            b_it = player.brand
+        else:
+            # 回退：使用 PPS 和经验组合作为代理
+            b_it = player.pps * 0.7 + player.experience * 3.0
         r_star_annual += beta_star * (b_it / b_ref)
     
     # 转换为月度
@@ -145,16 +149,19 @@ def compute_gate_revenue(
     Returns:
         Gate_t: 门票收入 ($M)
     """
-    price_effect = ticketing.effective_price_index
     win_effect = 1 + win_elasticity * wins
     
-    # 饱和度限制需求
-    demand_factor = market_saturation * fan_satisfaction
+    # 需求弹性 (Eq. 23)
+    demand_factor = f_demand(
+        ticketing.p_reg,
+        base_demand=market_saturation * fan_satisfaction,
+        elasticity=-1.2,
+    )
     
-    # 高票价可能降低需求
-    price_demand_curve = 1.2 - 0.2 * ticketing.p_reg
+    f_gate = get_function("f_gate")
+    base_gate = f_gate(ticketing, market_saturation, base_revenue=base_revenue)
     
-    return base_revenue * demand_factor * price_effect * win_effect * price_demand_curve / 12
+    return base_gate * demand_factor * win_effect / 12
 
 
 def compute_merch_revenue(
@@ -182,10 +189,16 @@ def compute_merch_revenue(
     """
     brand_effect = 1 + brand_elasticity * brand_value
     
-    # 赞助商数量增加收入
-    sponsor_bonus = 1 + 0.05 * merch.n_spon
+    demand_factor = f_demand(
+        merch.p_merc,
+        base_demand=market_saturation,
+        elasticity=-1.0,
+    )
     
-    return base_revenue * market_saturation * merch.p_merc * brand_effect * sponsor_bonus / 12
+    f_merc = get_function("f_merc")
+    base_merch = f_merc(merch, market_saturation, base_revenue=base_revenue)
+    
+    return base_merch * demand_factor * brand_effect / 12
 
 
 def compute_sponsor_revenue(
@@ -291,14 +304,14 @@ def compute_total_revenue(
     # 计算基础收入组件
     gate = compute_gate_revenue(
         ticketing=decision.ticketing,
-        market_saturation=1.0,  # 不在此处重复应用饱和度
+        market_saturation=state.market.market_saturation,
         fan_satisfaction=state.market.fan_satisfaction,
         wins=wins,
     )
     
     merch = compute_merch_revenue(
         merch=decision.merch,
-        market_saturation=1.0,  # 将在 Eq.25 调制中统一应用
+        market_saturation=state.market.market_saturation,
         brand_value=state.market.brand_value,
     )
     
@@ -320,7 +333,7 @@ def compute_total_revenue(
         )
         venue = compute_venue_revenue(
             venue=decision.venue,
-            market_saturation=1.0,
+            market_saturation=state.market.market_saturation,
         )
         base_revenue += sponsor + venue
     
@@ -444,6 +457,7 @@ def compute_total_cost(
         Cost_t: 总成本 ($M/月)
     """
     salary = compute_salary_cost(state.roster)
+    dead_money = sum(item.annual_hit for item in state.finance.dead_money) / 12
     
     opex = compute_operating_cost(
         venue=decision.venue,
@@ -459,7 +473,7 @@ def compute_total_cost(
     # 债务利息（月度）
     interest = state.finance.debt * 0.05 / 12
     
-    return salary + opex + luxury_tax + interest
+    return salary + dead_money + opex + luxury_tax + interest
 
 
 def compute_profit(

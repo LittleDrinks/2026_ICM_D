@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Literal, Tuple
 import numpy as np
 
-from src.core.state import PlayerState
+from src.core.state import PlayerState, DeadMoneyItem
 from src.core.types import Position, ContractType, Decision
 
 
@@ -34,7 +34,7 @@ class RosterTransition:
         timestamp: 操作时间 (月份)
         source: 操作来源描述
     """
-    operation: Literal["acquisition", "trade", "extension", "minimum"]
+    operation: Literal["acquisition", "trade", "extension", "minimum", "waive"]
     players_added: List[str] = field(default_factory=list)
     players_removed: List[str] = field(default_factory=list)
     timestamp: int = 0
@@ -436,13 +436,73 @@ def apply_minimum_signing(
     return new_roster, transition
 
 
+def apply_waive(
+    roster: Dict[str, PlayerState],
+    decision: Decision,
+    *,
+    min_size: int = 14,
+) -> Tuple[Dict[str, PlayerState], RosterTransition, List[DeadMoneyItem]]:
+    """
+    应用裁员/放弃合同 (真实成本)
+    
+    根据 n_waive 移除球员，并记录 dead money。
+    
+    Args:
+        roster: 当前阵容
+        decision: 决策
+        min_size: 最小阵容人数
+        
+    Returns:
+        (new_roster, transition, dead_money_items)
+    """
+    n_waive = decision.contract.n_waive
+    if n_waive <= 0:
+        return roster, RosterTransition(operation="waive"), []
+    
+    current_size = len(roster)
+    max_removable = max(0, current_size - min_size)
+    n_remove = min(n_waive, max_removable)
+    if n_remove == 0:
+        return roster, RosterTransition(operation="waive"), []
+    
+    # 按低 PPS、低薪资优先裁员
+    candidates = sorted(
+        roster.values(),
+        key=lambda p: (p.pps, p.salary),
+    )
+    removed_players = candidates[:n_remove]
+    removed_ids = [p.player_id for p in removed_players]
+    
+    new_roster = {pid: p for pid, p in roster.items() if pid not in removed_ids}
+    
+    dead_money_items = []
+    for player in removed_players:
+        months_remaining = max(0, int(player.remaining_years * 12))
+        if months_remaining > 0:
+            dead_money_items.append(
+                DeadMoneyItem(
+                    annual_hit=player.salary,
+                    months_remaining=months_remaining,
+                )
+            )
+    
+    transition = RosterTransition(
+        operation="waive",
+        players_added=[],
+        players_removed=removed_ids,
+        source=f"n_waive={n_waive}",
+    )
+    
+    return new_roster, transition, dead_money_items
+
+
 def apply_all_roster_changes(
     roster: Dict[str, PlayerState],
     decision: Decision,
     generator: Optional[PlayerGenerator] = None,
     apron: float = 189.0,
     timestamp: int = 0,
-) -> Tuple[Dict[str, PlayerState], List[RosterTransition]]:
+) -> Tuple[Dict[str, PlayerState], List[RosterTransition], List[DeadMoneyItem]]:
     """
     应用所有阵容变更 (FR-C06)
     
@@ -456,7 +516,7 @@ def apply_all_roster_changes(
         timestamp: 当前月份
         
     Returns:
-        (new_roster, transitions): 更新后阵容和所有转移记录
+        (new_roster, transitions, dead_money_items): 更新后阵容、转移记录、死钱记录
     """
     if generator is None:
         generator = PlayerGenerator()
@@ -476,19 +536,25 @@ def apply_all_roster_changes(
     if t2.players_added or t2.players_removed:
         transitions.append(t2)
     
-    # 3. 续约 (y_ext, extension_targets)
+    # 3. 裁员 (n_waive)
+    current_roster, t3, dead_money_items = apply_waive(current_roster, decision)
+    t3.timestamp = timestamp
+    if t3.players_removed:
+        transitions.append(t3)
+    
+    # 4. 续约 (y_ext, extension_targets)
     current_roster, t3 = apply_contract_extension(current_roster, decision)
     t3.timestamp = timestamp
     if t3.players_added:
         transitions.append(t3)
     
-    # 4. 底薪签约 (n_min)
+    # 5. 底薪签约 (n_min)
     current_roster, t4 = apply_minimum_signing(current_roster, decision, generator)
     t4.timestamp = timestamp
     if t4.players_added:
         transitions.append(t4)
     
-    return current_roster, transitions
+    return current_roster, transitions, dead_money_items
 
 
 def validate_roster(

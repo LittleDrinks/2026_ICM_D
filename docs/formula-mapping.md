@@ -62,8 +62,8 @@
 | 20 | 宏观乘数 | `eq:macro` | `src/models/finance.py` | L30-60 | `tests/unit/test_finance.py` | ✅ |
 | 21 | 明星收入 | `eq:star_rev` | `src/models/finance.py` | L62-90 | `tests/unit/test_finance.py` | ✅ |
 | 22 | 饱和度函数 | `eq:sat` | `src/models/finance.py` | L92-120 | `tests/unit/test_finance.py` | ✅ |
-| 23 | 门票收入 | `eq:gate_func` | `src/models/finance.py` | L122-155 | `tests/unit/test_finance.py` | ✅ |
-| 24 | 商品收入 | `eq:merc_func` | `src/models/finance.py` | L157-190 | `tests/unit/test_finance.py` | ✅ |
+| 23 | 门票收入（含需求弹性） | `eq:gate_func` | `src/models/finance.py` | L122-155 | `tests/unit/test_finance.py` | ✅ |
+| 24 | 商品收入（含需求弹性） | `eq:merc_func` | `src/models/finance.py` | L157-190 | `tests/unit/test_finance.py` | ✅ |
 | 25 | 总收入 | `eq:rev` | `src/models/finance.py` | L192-230 | `tests/unit/test_finance.py` | ✅ |
 | 26 | 薪资成本 | `eq:sal_cost` | `src/models/finance.py` | L232-270 | `tests/unit/test_finance.py` | ✅ |
 | 27 | 运营成本 | `eq:ops_cost` | `src/models/finance.py` | L272-300 | `tests/unit/test_finance.py` | ✅ |

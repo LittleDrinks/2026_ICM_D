@@ -21,22 +21,22 @@ class TestComputeCumulativeObjective:
     def test_single_period(self):
         """单期累积等于加权值"""
         profit_seq = [100.0]
-        perf_seq = [0.8]
+        cvar_seq = [80.0]
         w = 0.7
         
-        J = compute_cumulative_objective(profit_seq, perf_seq, w, gamma=0.95)
-        expected = 0.7 * 100.0 + 0.3 * 0.8
+        J = compute_cumulative_objective(profit_seq, cvar_seq, w, gamma=0.95)
+        expected = 0.7 * 100.0 + 0.3 * 80.0
         
         assert abs(J - expected) < 0.01
     
     def test_multi_period_discounting(self):
         """SC-002: 多期累积正确折现"""
         profit_seq = [100.0, 100.0, 100.0]
-        perf_seq = [0.8, 0.8, 0.8]
+        cvar_seq = [80.0, 80.0, 80.0]
         w = 1.0  # 只考虑利润
         gamma = 0.95
         
-        J = compute_cumulative_objective(profit_seq, perf_seq, w, gamma)
+        J = compute_cumulative_objective(profit_seq, cvar_seq, w, gamma)
         
         # 手动计算: 100 + 0.95*100 + 0.95^2*100
         expected = 100 + 0.95 * 100 + (0.95 ** 2) * 100
@@ -46,13 +46,13 @@ class TestComputeCumulativeObjective:
     def test_terminal_value_discounting(self):
         """SC-002: 终端价值正确折现"""
         profit_seq = [100.0] * 12  # 12 个月
-        perf_seq = [0.8] * 12
+        cvar_seq = [80.0] * 12
         w = 1.0
         gamma = 0.95
         terminal_value = 500.0
         
         J = compute_cumulative_objective(
-            profit_seq, perf_seq, w, gamma, terminal_value
+            profit_seq, cvar_seq, w, gamma, terminal_value
         )
         
         # 终端价值折现: γ^12 * 500
@@ -69,21 +69,21 @@ class TestComputeCumulativeObjective:
         """序列长度不匹配应抛出错误"""
         with pytest.raises(ValueError):
             compute_cumulative_objective(
-                [100, 100], [0.8], w=0.5
+                [100, 100], [80.0], w=0.5
             )
     
     def test_weight_bounds(self):
         """权重 w 影响利润和绩效的相对权重"""
         profit_seq = [100.0]
-        perf_seq = [50.0]  # 使用相同量级以便比较
+        cvar_seq = [50.0]  # 使用相同量级以便比较
         
         # w=1 时只考虑利润
-        J_profit = compute_cumulative_objective(profit_seq, perf_seq, w=1.0)
+        J_profit = compute_cumulative_objective(profit_seq, cvar_seq, w=1.0)
         assert abs(J_profit - 100.0) < 0.01
         
-        # w=0 时只考虑绩效
-        J_perf = compute_cumulative_objective(profit_seq, perf_seq, w=0.0)
-        assert abs(J_perf - 50.0) < 0.01
+        # w=0 时只考虑 CVaR
+        J_cvar = compute_cumulative_objective(profit_seq, cvar_seq, w=0.0)
+        assert abs(J_cvar - 50.0) < 0.01
 
 
 class TestComputeTerminalValueNPV:

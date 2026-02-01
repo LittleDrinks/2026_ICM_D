@@ -164,11 +164,13 @@ class ContractDecision:
         y_ext: 续约年数 [0, 5]
         n_min: 底薪合同数量 [0, 10]
         r_bonus: 奖金比例 [0, 0.3]
+        n_waive: 裁员/放弃合同数量 [0, 5]
         extension_targets: 续约目标球员 ID 列表 (FR-C05)
     """
     y_ext: int = 0
     n_min: int = 2
     r_bonus: float = 0.1
+    n_waive: int = 0
     extension_targets: Optional[List[str]] = None  # 续约目标球员 ID 列表
     
     def __post_init__(self):
@@ -176,6 +178,7 @@ class ContractDecision:
         assert 0 <= self.y_ext <= 5, f"y_ext must be in [0, 5], got {self.y_ext}"
         assert 0 <= self.n_min <= 10, f"n_min must be in [0, 10], got {self.n_min}"
         assert 0.0 <= self.r_bonus <= 0.3, f"r_bonus must be in [0, 0.3], got {self.r_bonus}"
+        assert 0 <= self.n_waive <= 5, f"n_waive must be in [0, 5], got {self.n_waive}"
         # 初始化空列表以避免 mutable default
         if self.extension_targets is None:
             self.extension_targets = []
@@ -200,7 +203,7 @@ class Decision:
         序列化为优化器向量格式
         
         Returns:
-            np.ndarray: 长度为 17 的决策向量
+            np.ndarray: 长度为 18 的决策向量
         """
         return np.array([
             # Ticketing (3)
@@ -222,9 +225,10 @@ class Decision:
             float(self.trade.n_st),
             float(self.trade.n_pick_keep),
             float(self.trade.n_pick_up),
-            # Contract (3)
+            # Contract (4)
             float(self.contract.y_ext),
             float(self.contract.n_min),
+            float(self.contract.n_waive),
             self.contract.r_bonus,
         ], dtype=np.float64)
     
@@ -234,12 +238,12 @@ class Decision:
         从优化器向量反序列化
         
         Args:
-            vec: 长度为 17 的决策向量
+            vec: 长度为 18 的决策向量
             
         Returns:
             Decision: 决策对象
         """
-        assert len(vec) == 17, f"Expected vector of length 17, got {len(vec)}"
+        assert len(vec) == 18, f"Expected vector of length 18, got {len(vec)}"
         
         # 辅助函数：裁剪到范围（处理浮点精度问题）
         def clip(val: float, lo: float, hi: float) -> float:
@@ -273,11 +277,12 @@ class Decision:
             contract=ContractDecision(
                 y_ext=max(0, min(5, int(round(vec[14])))),
                 n_min=max(0, min(10, int(round(vec[15])))),
-                r_bonus=clip(float(vec[16]), 0.0, 0.3),
+                n_waive=max(0, min(5, int(round(vec[16])))),
+                r_bonus=clip(float(vec[17]), 0.0, 0.3),
             ),
         )
     
     @staticmethod
     def vector_dim() -> int:
         """返回决策向量维度"""
-        return 17
+        return 18

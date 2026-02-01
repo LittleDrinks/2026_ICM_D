@@ -157,6 +157,39 @@ class ScenarioSet:
         tail_probs = tail_probs / tail_probs.sum()  # 归一化
         
         return float(np.dot(tail_probs, tail_values))
+
+    def get_durability_matrix(
+        self,
+        roster: Dict[str, 'PlayerState'],
+        *,
+        default_severity: float = 0.3,
+    ) -> np.ndarray:
+        """
+        生成耐久性场景矩阵
+        
+        Args:
+            roster: 当前阵容
+            default_severity: 默认伤病严重度
+            
+        Returns:
+            durability_scenarios: [n_scenarios, n_players]
+        """
+        player_ids = list(roster.keys())
+        n_scenarios = self.size
+        n_players = len(player_ids)
+        
+        durability = np.zeros((n_scenarios, n_players))
+        
+        for s_idx, scenario in enumerate(self.scenarios):
+            for p_idx, pid in enumerate(player_ids):
+                player = roster[pid]
+                base_dur = player.durability / 100.0
+                rate = scenario.injury_rates.get(pid, 0.0)
+                severity = scenario.injury_severity.get(pid, default_severity)
+                adjusted = base_dur * (1 - rate * severity)
+                durability[s_idx, p_idx] = float(np.clip(adjusted, 0.0, 1.0))
+        
+        return durability
     
     def var(self, values: np.ndarray, alpha: float = 0.95) -> float:
         """

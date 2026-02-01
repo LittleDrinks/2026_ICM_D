@@ -126,7 +126,10 @@ def compute_scenario_profit(
         scenario_injury_rates=scenario.injury_rates,
         ambiguity_set=ambiguity_set,  # FR-A07: 传递模糊集
     )
-    staff = compute_staff_effect()
+    staff = compute_staff_effect(
+        coach_score=params.coach_effect,
+        win_rate_recent=state.chemistry.win_rate_recent,
+    )
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
     
     # 2. 胜场预测
@@ -210,7 +213,10 @@ def compute_scenario_perf(
         scenario_injury_rates=scenario.injury_rates,
         ambiguity_set=ambiguity_set,  # FR-A07: 传递模糊集
     )
-    staff = compute_staff_effect()
+    staff = compute_staff_effect(
+        coach_score=params.coach_effect,
+        win_rate_recent=state.chemistry.win_rate_recent,
+    )
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
     
     # f_perf 映射: 归一化团队强度作为绩效
@@ -222,7 +228,7 @@ def compute_scenario_perf(
 
 def compute_cumulative_objective(
     profit_sequence: List[float],
-    perf_sequence: List[float],
+    cvar_sequence: List[float],
     w: float,
     gamma: float = 0.95,
     terminal_value: float = 0.0,
@@ -231,35 +237,35 @@ def compute_cumulative_objective(
     计算多期累积目标函数 (FR-A03, Eq. 30)
     
     LaTeX notation:
-      J = Σ_{t=0}^{H-1} γ^t (w·Profit_t + (1-w)·Perf_t) + γ^H · Val_{long,H}
+      J = Σ_{t=0}^{H-1} γ^t (w·E[Profit_t] + (1-w)·CVaR_t) + γ^H · Val_{long,H}
     
     其中:
       - γ: 折现因子 (月度)
-      - w: 利润-绩效权衡参数 [0, 1]
+      - w: 利润-风险权衡参数 [0, 1]
       - Profit_t: 第 t 期利润
-      - Perf_t: 第 t 期绩效
+      - CVaR_t: 第 t 期 CVaR
       - Val_{long,H}: 终端价值
     
     Args:
         profit_sequence: 各期利润列表 [T]
-        perf_sequence: 各期绩效列表 [T]
-        w: 利润-绩效权重
+        cvar_sequence: 各期 CVaR 列表 [T]
+        w: 利润-风险权重
         gamma: 月度折现因子
         terminal_value: 终端价值 Val_{long,H}
         
     Returns:
         J: 累积目标函数值
     """
-    if len(profit_sequence) != len(perf_sequence):
-        raise ValueError("Profit and performance sequences must have same length")
+    if len(profit_sequence) != len(cvar_sequence):
+        raise ValueError("Profit and CVaR sequences must have same length")
     
     H = len(profit_sequence)
     cumulative = 0.0
     
-    # Eq. 30: Σ γ^t (w·Profit_t + (1-w)·Perf_t)
+    # Eq. 30: Σ γ^t (w·E[Profit_t] + (1-w)·CVaR_t)
     for t in range(H):
         discount_factor = gamma ** t
-        weighted_value = w * profit_sequence[t] + (1 - w) * perf_sequence[t]
+        weighted_value = w * profit_sequence[t] + (1 - w) * cvar_sequence[t]
         cumulative += discount_factor * weighted_value
     
     # 终端价值项: γ^H · Val_{long,H}
@@ -284,18 +290,23 @@ def compute_objective(
     remaining_horizon: int = 0,
     use_dro: bool = True,  # 是否使用 DRO 内层最坏期望
     ambiguity_set: Optional['MomentAmbiguitySet'] = None,
+    perf_scale: float = 100.0,  # 绩效缩放因子
 ) -> Tuple[float, Dict[str, float]]:
     """
-    计算目标函数值 (Eq. 30)
+        计算目标函数值 (Eq. 30)
     
-    论文公式 (修复 I1/I2):
-      J = max_x min_{P∈P} E_P[Σ γ^t (w·Profit_t + (1-w)·Perf_t)] + Val_long,H
+        论文公式:
+            J = max_x min_{P∈P} E_P[Σ γ^t (w·E[Profit_t] + (1-w)·Perf_t)] + Val_long,H
     
-    LaTeX notation:
-      max_{\bm{x}} min_{P \in \mathcal{P}}
-      \mathbb{E}_P\left[\sum_{t=0}^{H-1} \gamma^t
-        \big(w \cdot \text{Profit}_t + (1-w) \cdot \text{Perf}_t\big)\right]
-      + \text{Val}_{\text{long},H}
+        LaTeX notation:
+            max_{\bm{x}} min_{P \in \mathcal{P}}
+            \mathbb{E}_P\left[\sum_{t=0}^{H-1} \gamma^t
+                \big(w \cdot \mathbb{E}[\text{Profit}_t] + (1-w) \cdot \text{Perf}_t\big)\right]
+            + \text{Val}_{\text{long},H}
+            
+        修正说明 (2026-02-01):
+        原代码错误地将 CVaR 作为目标项。修正为 Profit 和 Perf 的加权和。
+        CVaR 是约束条件 (Eq. 32)，不应出现在目标函数中。
     
     Args:
         state: 当前状态
@@ -307,56 +318,52 @@ def compute_objective(
         include_terminal: 是否包含终端价值
         discount_rate: 折现率
         remaining_horizon: 剩余期数
-        use_dro: 是否使用 DRO 内层最坏期望 (论文 Eq. 30 要求 True)
+        use_dro: 是否使用 DRO 内层最坏期望
         ambiguity_set: 矩基模糊集 (用于 DRO)
+        perf_scale: 绩效缩放因子 ($M equivalent), 用于平衡 Profit 和 Perf 的量级
         
     Returns:
         (objective, details): 目标函数值和详细分解
     """
-    # 计算各场景利润
+    # 1. 计算各场景利润
     profits = compute_scenario_objectives(state, decision, scenario_set, config)
     
-    # 计算各场景绩效 (修复 I1: 加入 Perf 项)
+    # 2. 计算各场景绩效 (Perf)
     perfs = np.zeros(scenario_set.size)
     for i, scenario in enumerate(scenario_set):
-        perfs[i] = compute_scenario_perf(state, decision, scenario, config)
-    
-    # 计算加权目标: w * Profit + (1-w) * Perf (Eq. 30)
-    weighted_values = w * profits + (1 - w) * perfs
+        perfs[i] = compute_scenario_perf(state, decision, scenario, config, ambiguity_set=ambiguity_set)
     
     # 期望值
     probs = scenario_set.get_probabilities()
     expected_profit = float(np.dot(probs, profits))
     expected_perf = float(np.dot(probs, perfs))
-    expected_weighted = float(np.dot(probs, weighted_values))
     
-    # DRO 内层最坏期望 (修复 I2: min_{P∈P} E_P[...])
+    # CVaR (仅用于约束和报告，不进入目标函数)
+    cvar = scenario_set.cvar(profits, alpha=params.alpha)
+    
+    # DRO 内层最坏期望 (针对 Profit)
     if use_dro and ambiguity_set is not None:
         try:
-            # 计算最坏情况期望
-            worst_exp, _, _ = ambiguity_set.worst_case_expectation(
-                g=lambda xi: float(np.dot(probs, weighted_values * (1 + 0.1 * xi[:len(weighted_values)]))),
+            worst_exp_profit, _, _ = ambiguity_set.worst_case_expectation(
+                g=lambda xi: float(np.dot(probs, profits * (1 + 0.1 * xi[:len(profits)]))),
                 n_samples=500,
                 maximize=False,
             )
-            objective = worst_exp
+            expected_profit = float(worst_exp_profit)
+            
+            # 同样对 Perf 做 DRO? 论文仅提到 Profi/Constraint 的 DRO?
+            # 假设主要针对财务下行风险。Perf 已隐含在 injury_dro 计算中。
         except Exception:
-            # 回退到普通期望
-            objective = expected_weighted
-    else:
-        objective = expected_weighted
+            pass
     
-    # CVaR (用于诊断，不作为目标项)
-    cvar = scenario_set.cvar(profits, alpha=params.alpha)
+    # 计算加权目标: w * Profit + (1-w) * Perf (Eq. 30)
+    # 使用 perf_scale 将 Perf (0-1) 映射到货币量级 (~10-50M)
+    objective = w * expected_profit + (1 - w) * (expected_perf * perf_scale)
     
     # 终端价值 (Eq. 29) - FR-A04 修复：使用球员 NPV 和正确折现
     terminal_value = 0.0
     if include_terminal and remaining_horizon > 0:
-        # 使用球员 NPV 求和计算终端价值
         terminal_value = compute_terminal_value_npv(state.roster, discount_rate=discount_rate)
-        
-        # FR-A04 修复：正确折现到当前时刻
-        # 月度折现因子 γ = 1/(1 + r/12)
         monthly_discount = 1 / (1 + discount_rate / 12)
         terminal_discount = monthly_discount ** remaining_horizon
         objective += terminal_discount * terminal_value
@@ -364,7 +371,7 @@ def compute_objective(
     details = {
         'expected_profit': expected_profit,
         'expected_perf': expected_perf,
-        'expected_weighted': expected_weighted,
+        'scaled_perf': expected_perf * perf_scale,
         'cvar': cvar,
         'worst_case_profit': float(np.min(profits)),
         'best_case_profit': float(np.max(profits)),
@@ -372,6 +379,8 @@ def compute_objective(
         'terminal_value': terminal_value,
         'w': w,
         'use_dro': use_dro,
+        'profit_scenarios': profits,
+        'scenario_probabilities': probs,
     }
     
     return objective, details
@@ -458,7 +467,14 @@ def evaluate_decision(
     objective, details = compute_objective(state, decision, scenario_set, w, params, config)
     
     # 约束检查
-    violations = build_all_constraints(state, decision, scenario_set, profits, params)
+    violations = build_all_constraints(
+        state,
+        decision,
+        scenario_set,
+        profits,
+        params,
+        config=config,
+    )
     
     # 判断状态
     is_feasible = all(v <= 1e-6 for k, v in violations.items() if k != 'cvar')
