@@ -24,38 +24,44 @@ from src.core.types import Decision
 class TestCVaRConstraints:
     """测试 CVaR 约束 (Eq. 17-18)"""
     
-    def test_cvar_main_constraint(self, sample_scenario_set):
+    def test_cvar_main_constraint(self):
         """CVaR 主约束 (Eq. 17)"""
-        profits = np.random.normal(10, 2, sample_scenario_set.n_scenarios)
-        tau = 5.0
+        n = 50
+        profits = np.random.normal(10, 2, n)
+        nu = 5.0
+        z_scenarios = np.maximum(0, -(profits - nu))  # z >= -(Profit - nu)
         alpha = 0.95
         
-        result = cvar_main_constraint(profits, tau, alpha)
+        result = cvar_main_constraint(profits, nu, z_scenarios, alpha)
         
-        # CVaR 约束应该返回标量
-        assert isinstance(result, float)
+        # 返回约束残差数组
+        assert isinstance(result, np.ndarray)
+        assert len(result) == n
     
-    def test_cvar_aux_constraint(self, sample_scenario_set):
+    def test_cvar_aux_constraint(self):
         """CVaR 辅助约束 (Eq. 18)"""
-        profits = np.random.normal(10, 2, sample_scenario_set.n_scenarios)
-        tau = 5.0
-        alpha = 0.95
+        n = 50
+        z_scenarios = np.random.uniform(0, 5, n)
         
-        aux = cvar_aux_constraint(profits, tau, alpha)
+        aux = cvar_aux_constraint(z_scenarios)
         
-        # 应返回每个场景的辅助变量
-        assert len(aux) == len(profits)
-        assert all(a >= 0 for a in aux)  # 辅助变量非负
+        # 应返回每个场景的约束残差
+        assert len(aux) == n
+        # z >= 0 时，-z <= 0
+        assert all(a <= 0 for a in aux)
     
-    def test_cvar_value(self, sample_scenario_set):
+    def test_cvar_value(self):
         """CVaR 值计算"""
-        profits = np.array([10, 8, 6, 4, 2])  # 简单场景
+        profits = np.array([10.0, 8.0, 6.0, 4.0, 2.0])
         probs = np.ones(5) / 5
         alpha = 0.95
         
-        cvar = cvar_value(profits, probs, alpha)
+        cvar, var = cvar_value(profits, probs, alpha)
         
-        # CVaR 应该小于等于期望值（对于损失）
+        # CVaR 应该返回元组 (cvar, var)
+        assert isinstance(cvar, float)
+        assert isinstance(var, float)
+        # CVaR 应该小于等于期望值
         expected = np.sum(profits * probs)
         assert cvar <= expected + 0.01
 
@@ -63,100 +69,108 @@ class TestCVaRConstraints:
 class TestSalaryCapConstraint:
     """测试薪资帽约束 (FR-F01)"""
     
-    def test_under_cap(self, sample_state, sample_params):
+    def test_under_cap(self):
         """薪资帽下应满足"""
-        # 设置低薪资
-        for p in sample_state.roster:
-            p.salary = 10.0
-        
-        result = salary_cap_constraint(sample_state, sample_params.fixed)
-        assert result <= 0, "薪资帽下应满足约束 (<=0)"
+        result = salary_cap_constraint(total_salary=100.0, salary_cap=140.0)
+        assert result == 0, "薪资帽下应满足约束 (excess=0)"
     
-    def test_over_cap(self, sample_state, sample_params):
-        """超薪资帽应违反"""
-        # 设置高薪资
-        for p in sample_state.roster:
-            p.salary = 50.0
-        
-        result = salary_cap_constraint(sample_state, sample_params.fixed)
-        # 超过帽可能触发软帽机制，不一定违反
+    def test_over_cap(self):
+        """超薪资帽应返回超出量"""
+        result = salary_cap_constraint(total_salary=150.0, salary_cap=140.0)
+        assert result == 10.0, "超过薪资帽应返回超出量"
 
 
 class TestRosterSizeConstraint:
-    """测试阵容规模约束 (FR-F02)"""
+    """测试阵容规模约束 (FR-F02) - 论文原文: 14 <= |I_t| <= 15"""
     
-    def test_valid_roster(self, sample_state, sample_params):
-        """有效阵容规模"""
-        result = roster_size_constraint(sample_state, sample_params.configurable)
-        assert result <= 0, "有效阵容应满足约束"
+    def test_valid_roster(self):
+        """有效阵容规模 (14 或 15 人)"""
+        min_vio, max_vio = roster_size_constraint(roster_size=14, min_size=14, max_size=15)
+        assert min_vio == 0, "有效阵容应满足下限"
+        assert max_vio == 0, "有效阵容应满足上限"
     
-    def test_small_roster(self, sample_state, sample_params):
-        """阵容过小"""
-        # 减少球员到 10 人
-        sample_state.roster = sample_state.roster[:10]
-        
-        result = roster_size_constraint(sample_state, sample_params.configurable)
-        assert result > 0, "过小阵容应违反约束"
+    def test_small_roster(self):
+        """阵容过小 (少于 14 人)"""
+        min_vio, max_vio = roster_size_constraint(roster_size=12, min_size=14, max_size=15)
+        assert min_vio == 2, "过小阵容应违反下限 (14-12=2)"
+        assert max_vio == 0
 
 
 class TestDebtConstraint:
     """测试债务约束 (FR-F04)"""
     
-    def test_no_debt(self, sample_state, sample_params):
+    def test_no_debt(self):
         """无债务应满足"""
-        sample_state.financial.debt = 0
-        
-        result = debt_constraint(sample_state, sample_params.fixed)
-        assert result <= 0
+        result = debt_constraint(current_debt=0, max_debt=500)
+        assert result == 0
     
-    def test_max_debt(self, sample_state, sample_params):
+    def test_max_debt(self):
         """达到最大债务"""
-        sample_state.financial.debt = sample_params.fixed.D_max
-        
-        result = debt_constraint(sample_state, sample_params.fixed)
-        assert result <= 0  # 刚好等于上限应满足
+        result = debt_constraint(current_debt=500, max_debt=500)
+        assert result == 0  # 刚好等于上限应满足
     
-    def test_over_debt(self, sample_state, sample_params):
+    def test_over_debt(self):
         """超过最大债务"""
-        sample_state.financial.debt = sample_params.fixed.D_max + 100
-        
-        result = debt_constraint(sample_state, sample_params.fixed)
-        assert result > 0, "超债务应违反约束"
+        result = debt_constraint(current_debt=600, max_debt=500)
+        assert result == 100, "超债务应返回超出量"
 
 
 class TestCompetitivenessConstraint:
     """测试竞争力约束 (FR-F03)"""
     
-    def test_competitive_team(self, sample_state, sample_params):
+    def test_competitive_team(self):
         """有竞争力的球队"""
-        # 设置高 PPS
-        for p in sample_state.roster:
-            p.pps = 0.85
-        
-        result = competitiveness_constraint(sample_state, sample_params.fixed)
-        # 结果取决于 S_min 阈值
+        result = competitiveness_constraint(
+            competitiveness=0.6,  # 高于 S_min=0.48
+            s_min=0.48,
+            t=10,
+            t0=24,
+        )
+        assert result == 0, "有竞争力应满足约束"
+    
+    def test_low_competitiveness(self):
+        """竞争力不足"""
+        result = competitiveness_constraint(
+            competitiveness=0.4,  # 低于 S_min=0.48
+            s_min=0.48,
+            t=10,
+            t0=24,
+        )
+        assert result > 0, "竞争力不足应违反约束"
 
 
 class TestCheckFeasibility:
     """测试可行性检查"""
     
-    def test_feasible_state(self, sample_state, sample_decision, sample_params):
+    def test_feasible_state(self):
         """可行状态"""
-        is_feasible, violations = check_feasibility(
-            sample_state, sample_decision, sample_params
-        )
+        violations = {
+            'salary_cap': 0.0,
+            'roster_min': 0.0,
+            'roster_max': 0.0,
+            'debt': 0.0,
+            'competitiveness': 0.0,
+            'cvar': -5.0,  # CVaR 存储值
+        }
         
-        # 样例状态应该可行
-        assert isinstance(is_feasible, bool)
-        assert isinstance(violations, list)
+        is_feasible, violated = check_feasibility(violations)
+        
+        assert is_feasible
+        assert len(violated) == 0
     
-    def test_infeasible_debt(self, sample_state, sample_decision, sample_params):
+    def test_infeasible_debt(self):
         """债务违规导致不可行"""
-        sample_state.financial.debt = 1000  # 远超上限
+        violations = {
+            'salary_cap': 0.0,
+            'roster_min': 0.0,
+            'roster_max': 0.0,
+            'debt': 100.0,  # 超过上限
+            'competitiveness': 0.0,
+            'cvar': -5.0,
+        }
         
-        is_feasible, violations = check_feasibility(
-            sample_state, sample_decision, sample_params
-        )
+        is_feasible, violated = check_feasibility(violations)
         
         assert not is_feasible
-        assert len(violations) > 0
+        assert len(violated) == 1
+        assert 'debt' in violated[0]

@@ -142,13 +142,13 @@ def salary_cap_constraint(
 
 def roster_size_constraint(
     roster_size: int,
-    min_size: int = 12,
+    min_size: int = 14,
     max_size: int = 15,
 ) -> Tuple[float, float]:
     """
     阵容大小约束 (FR-F02)
     
-    roster_min <= |roster| <= roster_max
+    论文原文: 14 \leq |\mathcal{I}_t| \leq 15
     
     Args:
         roster_size: 阵容人数

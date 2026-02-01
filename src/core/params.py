@@ -45,7 +45,7 @@ class FixedParameters:
     D_max: float = 500.0      # 最大债务限额 ($M)
     
     # 阵容约束
-    roster_min: int = 12      # 最少阵容人数
+    roster_min: int = 14      # 最少阵容人数 (论文原文: 14 <= |I_t| <= 15)
     roster_max: int = 15      # 最多阵容人数
     
     def __post_init__(self):

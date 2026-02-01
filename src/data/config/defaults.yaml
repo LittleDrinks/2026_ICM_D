@@ -38,7 +38,7 @@ configurable:
   convergence_tol: 0.001
   
   # 阵容
-  roster_min: 12
+  roster_min: 14
   roster_max: 15
 
 # 初始状态

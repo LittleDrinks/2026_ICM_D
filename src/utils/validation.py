@@ -9,11 +9,13 @@ from src.core.types import Decision, Position
 
 def validate_roster(
     roster: List[PlayerState],
-    min_size: int = 12,
+    min_size: int = 14,
     max_size: int = 15,
 ) -> Tuple[bool, List[str]]:
     """
     验证阵容
+    
+    论文约束: 14 <= |I_t| <= 15
     
     Args:
         roster: 阵容

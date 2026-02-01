@@ -28,40 +28,36 @@ class TestComputePPS:
     def test_basic_pps(self, sample_player):
         """基础 PPS 计算"""
         pps = compute_pps(sample_player)
-        assert 0 <= pps <= 1, f"PPS 应在 [0,1]: {pps}"
+        assert 0 <= pps <= 100, f"PPS 应在 [0,100]: {pps}"
     
-    def test_pps_aging_effect(self):
-        """年龄对 PPS 的影响"""
-        young = PlayerState(
-            player_id="Y", name="Young", position=Position.PG,
-            age=22, salary=5.0, years_remaining=3,
-            pps=0.70, potential=0.85, durability=0.95,
-            contract_type=ContractType.STANDARD,
-        )
-        old = PlayerState(
-            player_id="O", name="Old", position=Position.PG,
-            age=35, salary=15.0, years_remaining=1,
-            pps=0.70, potential=0.60, durability=0.75,
-            contract_type=ContractType.VETERAN_MID,
-        )
-        
-        pps_young = compute_pps(young)
-        pps_old = compute_pps(old)
-        
-        # 年轻球员应有更高的潜力调整
-        assert pps_young > pps_old * 0.9  # 允许一定差异
+    def test_pps_with_custom_attributes(self, sample_player):
+        """使用自定义属性计算 PPS"""
+        attrs = {'O': 80, 'I': 75, 'P': 70, 'D': 65, 'R': 85, 'A': 60, 'B': 90}
+        weights = {'w_O': 0.20, 'w_I': 0.15, 'w_P': 0.15, 'w_D': 0.15, 'w_R': 0.10, 'w_A': 0.10, 'w_B': 0.15}
+        pps = compute_pps(sample_player, attributes=attrs, weights=weights)
+        expected = sum(weights[f'w_{k}'] * attrs[k] for k in attrs)
+        assert abs(pps - expected) < 0.01, f"PPS 计算不正确: {pps} vs {expected}"
 
 
 class TestComputePotential:
     """测试 Eq. 3: 潜力计算"""
     
-    def test_potential_decay(self, sample_player):
-        """潜力随时间衰减"""
-        pot0 = compute_potential(sample_player, t=0)
-        pot12 = compute_potential(sample_player, t=12)
-        pot24 = compute_potential(sample_player, t=24)
+    def test_potential_range(self, sample_player):
+        """潜力值应在合理范围内"""
+        pot = compute_potential(
+            pps=sample_player.pps,
+            lambda_i=0.3,
+            delta_i=15.0,
+            i_dur=0.92
+        )
+        assert 0 <= pot <= 150, f"Pot 应在 [0,150]: {pot}"
+    
+    def test_potential_durability_effect(self, sample_player):
+        """耐久性影响潜力"""
+        pot_healthy = compute_potential(pps=80, lambda_i=0.3, delta_i=15.0, i_dur=1.0)
+        pot_injured = compute_potential(pps=80, lambda_i=0.3, delta_i=15.0, i_dur=0.5)
         
-        assert pot0 >= pot12 >= pot24, "潜力应随时间衰减"
+        assert pot_healthy > pot_injured, "高耐久性应有更高潜力"
 
 
 class TestComputeTSRaw:
@@ -70,11 +66,13 @@ class TestComputeTSRaw:
     def test_roster_strength(self, sample_roster):
         """阵容实力计算"""
         ts = compute_ts_raw(sample_roster)
-        assert 0 < ts < 1, f"TS 应在 (0,1): {ts}"
+        # TS_raw 是分钟加权 PPS 求和，不是归一化值
+        # 例如：8 名球员，平均 PPS=75，每人约 20 分钟 → TS ≈ 8 * (20/48) * 75 ≈ 250
+        assert ts > 0, f"TS 应大于 0: {ts}"
     
     def test_empty_roster(self):
         """空阵容"""
-        ts = compute_ts_raw([])
+        ts = compute_ts_raw({})
         assert ts == 0, "空阵容 TS=0"
 
 
@@ -104,11 +102,15 @@ class TestComputeInjuryDRO:
     
     def test_injury_factor(self, sample_roster):
         """伤病因子计算"""
-        from src.scenarios.ambiguity import MomentAmbiguitySet
-        ambiguity = MomentAmbiguitySet(mu_0=0.1, sigma_0=0.05, eta=0.25)
-        
-        factor = compute_injury_dro(sample_roster, ambiguity)
+        # compute_injury_dro 接受 roster 和可选的 scenario_injury_rates
+        factor = compute_injury_dro(sample_roster)
         assert 0 < factor <= 1, f"伤病因子应在 (0,1]: {factor}"
+    
+    def test_healthy_roster(self, sample_roster):
+        """健康阵容应有接近 1.0 的因子"""
+        # 无额外伤病率时，因子应接近 1.0
+        factor = compute_injury_dro(sample_roster, scenario_injury_rates={})
+        assert factor > 0.8, f"健康阵容因子应接近 1.0: {factor}"
 
 
 class TestComputeTSAdj:
@@ -148,7 +150,17 @@ class TestWinsFromStrength:
 class TestComputeCompetitiveness:
     """测试竞争力计算"""
     
-    def test_competitiveness(self, sample_state, sample_params):
-        """竞争力计算"""
-        comp = compute_competitiveness(sample_state, sample_params.fixed.S_min)
+    def test_competitiveness(self):
+        """竞争力计算 - 使用胜场数直接调用"""
+        # compute_competitiveness 现在只接受 wins 参数
+        comp = compute_competitiveness(wins=41.0)  # 中等胜场
         assert isinstance(comp, float)
+        assert 0 < comp <= 1, f"竞争力应在 (0,1]: {comp}"
+    
+    def test_competitiveness_monotonic(self):
+        """竞争力应随胜场数单调递增"""
+        comp_low = compute_competitiveness(wins=25.0)
+        comp_mid = compute_competitiveness(wins=41.0)
+        comp_high = compute_competitiveness(wins=60.0)
+        
+        assert comp_low < comp_mid < comp_high, "竞争力应随胜场递增"

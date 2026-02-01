@@ -195,7 +195,7 @@ class Decision:
         序列化为优化器向量格式
         
         Returns:
-            np.ndarray: 长度为 18 的决策向量
+            np.ndarray: 长度为 17 的决策向量
         """
         return np.array([
             # Ticketing (3)
@@ -229,12 +229,12 @@ class Decision:
         从优化器向量反序列化
         
         Args:
-            vec: 长度为 18 的决策向量
+            vec: 长度为 17 的决策向量
             
         Returns:
             Decision: 决策对象
         """
-        assert len(vec) == 18, f"Expected vector of length 18, got {len(vec)}"
+        assert len(vec) == 17, f"Expected vector of length 17, got {len(vec)}"
         
         return cls(
             ticketing=TicketingDecision(
@@ -271,4 +271,4 @@ class Decision:
     @staticmethod
     def vector_dim() -> int:
         """返回决策向量维度"""
-        return 18
+        return 17

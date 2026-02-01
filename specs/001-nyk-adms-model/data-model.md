@@ -308,7 +308,7 @@ class FixedParameters:
     min_dscr: float = 1.2    # 最低偿债覆盖率
     
     # 阵容约束
-    roster_min: int = 12     # 最少阵容人数
+    roster_min: int = 14     # 最少阵容人数
     roster_max: int = 15     # 最多阵容人数
 ```
 
