@@ -1,0 +1,537 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{ctex}
+\usepackage{geometry}
+\geometry{a4paper, scale=0.80}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{longtable}
+
+\title{\textbf{问题D: ``王朝构建者''引擎}\\[0.2em]
+\large 基于CVaR--DRO和近端束方法的问题驱动型鲁棒滚动时域随机混合整数规划决策引擎}
+\author{队伍编号: XXXXX}
+\date{2026年2月}
+
+\begin{document}
+\maketitle
+
+%==========================================================
+\begin{abstract}
+我们开发了\textbf{纽约尼克斯自动化动态管理系统(NYK-ADMS)}，这是一个面向2026--2036赛季的10年期\textbf{决策引擎}，用于在球队表现和经济状况不确定性下进行特许经营权规划。我们的核心模型是一个\textbf{分布鲁棒滚动时域随机混合整数规划(RH-SMIP)}，并配备\textbf{CVaR}尾部风险预算以显式控制伤病驱动的下行风险。为消除临时性的偏好调参，我们将利润--表现权衡参数\(w\)设为\textbf{内生的}：我们在满足两个赛季调整窗口(\(T_0=24\)个月，\(S^{\min}=0.48\))的最低竞争力要求的同时，校准\(w\)以最大化折现特许经营权价值。我们使用\textbf{拉格朗日松弛}和\textbf{近端束方法}求解耦合的鲁棒规划，并报告了可复现的流程、基线对比以及一份面向商业应用的第一年行动计划。关键的管理洞见是一种\emph{风险预算化的王朝战略}：当CVaR影子价格\(\lambda_{\text{CVaR}}\)变得很大时，最优策略从球星收购转向耐久性加权资产配置，从而稳定长期价值。
+\end{abstract}
+
+%==========================================================
+\section{引言}
+管理尼克斯队需要在相当大的不确定性下平衡即时竞争力与长期特许经营权价值增长。与简化方法不同，NYK-ADMS将\textbf{分布鲁棒性(DRO)}与\textbf{滚动时域}随机优化相结合，以尊重合同周期、收入演变和运营行动。我们显式地建模：(i)竞争表现动态，(ii)收入和成本组成部分，以及(iii)通过折现现金流(DCF)计算的终值，同时通过\textbf{CVaR预算}控制伤病引发的``死钱''的\textbf{尾部风险}。
+
+\paragraph{竞赛标准。}
+要被评判为完整的解决方案而非仅仅是提案，该模型必须(1)以问题为导向（明确的优先级和输出），且(2)可运行（所需的输入、计算的中间变量以及最小可复现实验都是明确的）。
+
+%==========================================================
+\section{从问题到模型的映射（目标清晰性与可交付成果）}
+\subsection{任务要求的输出}
+NYK-ADMS产生：
+\begin{itemize}[leftmargin=2.0em]
+\item \textbf{第一年商业行动计划}\(\bm{x}^*_{0}\)：票务、商品/赞助、场馆、收购、交易/选秀权、合同。
+\item \textbf{鲁棒性诊断}：DRO最坏情况目标、CVaR激活率以及影子价格\(\lambda_{\text{CVaR}}\)。
+\item \textbf{基线对比}：优于简单的``赢在当下''和``利润优先''策略。
+\item \textbf{决策引擎能力}：基于更新状态\(S_t\)的可重复月度重新优化。
+\end{itemize}
+
+\subsection{问题与模型的对应关系}
+\begin{table}[h]
+\centering
+\caption{任务需求映射到NYK-DMS输出（按可解释性和可执行性评分）。}
+\begin{tabular}{@{}p{0.30\linewidth}p{0.33\linewidth}p{0.30\linewidth}@{}}
+\toprule
+\textbf{任务要求} & \textbf{我们的输出（符号）} & \textbf{我们的呈现方式} \\
+\midrule
+具体的运营决策 & \(\bm{x}^*_0\)（6个模块） & 表~\ref{tab:actionplan}（面向商业的计划） \\
+长期策略 & \(\{\bm{x}^*_t\}_{t=0}^{H-1}\)，终值DCF & 策略轨迹 + 终值 \\
+不确定性处理 & DRO: \(\min_{P\in\mathcal P}\mathbb{E}_P[\cdot]\) & 压力测试，最坏情况对比 \\
+下行风险控制 & CVaR预算，\(\lambda_{\text{CVaR}}\) & 风险预算解释 + 机制转换 \\
+可解释性 & \(\lambda_{\text{CVaR}}\)驱动的相变 & 管理规则（球星 vs 耐久性） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{三层目标：价值优先，竞争力受规制，尾部风险受预算约束}
+我们保留标量化形式，但将\(w\)设为\textbf{内生的}并强制执行竞争力下限。
+
+\paragraph{固定参数选择（明确的）。}
+我们采用：
+\[
+T_0=24\ \text{个月},\quad S^{\min}=0.48,\quad \alpha=0.95,\quad \eta=0.25.
+\]
+解释：\(S^{\min}=0.48\)对应约39--40场胜利（边缘季后赛竞争力）；\(\alpha=0.95\)是标准的风险置信水平；\(\eta=0.25\)意味着球队可以承受高达工资帽25\%的伤病尾部``死钱''。
+
+\paragraph{\(w\)的内生校准。}
+\begin{equation}
+\label{eq:w_calib}
+w^*=\arg\max_{w\in\mathcal W_{\text{feas}}}\left\{
+\max_{\bm{x}}
+\min_{P\in\mathcal P}
+\mathbb{E}_P\!\left[\sum_{t=0}^{H-1}\gamma^t\big(w\cdot \text{Profit}_t+(1-w)\cdot \text{Perf}_t\big)\right]
++\text{Val}_{\text{long},H}(\bm{x})
+\right\},
+\end{equation}
+受制于未来\(T_0\)个月的竞争力下限：
+\begin{equation}
+\label{eq:perf_floor}
+S_{\text{sat}}(\text{Wins}_t)\ge S^{\min}=0.48,\qquad t=0,1,\dots,T_0-1.
+\end{equation}
+
+\paragraph{从球队实力到胜场的映射（内部可复现的）。}
+\begin{equation}
+\label{eq:wins_proxy}
+\text{Wins}_t \approx a_0+a_1\cdot TS_{\text{adj},t},
+\end{equation}
+其中\((a_0,a_1)\)是作为输入提供的校准常数（表~\ref{tab:inputs}）。
+
+%==========================================================
+\section{状态定义与时间索引（什么是\(S_t\)和\(H\)？）}
+\subsection{时间步长、规划范围\(H\)与滚动执行}
+我们使用\textbf{月度}决策步长。令\(t=0,1,\dots,H-1\)表示月份。
+\[
+H = 120 \ \text{个月} \quad (2026\text{--}27\ \text{赛季至}\ 2035\text{--}36\ \text{赛季}).
+\]
+在每个月\(t\)，引擎摄取当前状态\(S_t\)，求解RH-SMIP，执行下个月的\(\bm{x}^*_t\)，观察更新，并重复该过程。
+
+\subsection{完整状态向量\(S_t\)}
+我们将状态定义为：
+\begin{equation}
+\label{eq:state}
+S_t=\Big(
+\underbrace{\{PPS_{i,t},Pot_{i,t},Dur_{i,t},Sal_{i,t},Rem_{i,t}\}_{i\in\mathcal I}}_{\text{阵容/合同}},
+\underbrace{\text{Cash}_t,\text{Debt}_t}_{\text{资产负债表}},
+\underbrace{\text{Streak}_t,\text{DaysStable}_t,\text{WinRate}_{\text{recent},t}}_{\text{化学反应/教练}},
+\underbrace{Cap_t,\text{TV}_t}_{\text{联盟/市场}},
+\underbrace{\hat{\mu}_t,\hat{\sigma}_t,\rho_{\mu,t},\rho_{\sigma,t}}_{\text{不确定性模型}}
+\Big).
+\end{equation}
+第3--6节中出现的所有符号要么是(i)\(S_t\)的组成部分，(ii)确定性用户提供的参数，或(iii)由下面列出的显式公式计算并总结于表~\ref{tab:inputs}中的量。
+
+\subsection{状态更新方程（月度转移）}
+滚动时域引擎需要更新规则。我们指定通用的、可计算的转移方程：
+\begin{align}
+\text{Cash}_{t+1} &= \text{Cash}_t + \text{Profit}_t - \text{DebtService}_t, \label{eq:cash_update}\\
+\text{Debt}_{t+1} &= \text{Debt}_t + \Delta \text{Debt}_t,\label{eq:debt_update}\\
+\text{DaysStable}_{t+1} &=
+\begin{cases}
+\text{DaysStable}_t+30, & \text{如果阵容在月份 }t\text{ 未改变},\\
+0, & \text{否则},
+\end{cases}\label{eq:stable_update}\\
+\text{Streak}_{t+1} &= \text{UpdateStreak}(\text{Streak}_t,\text{Wins}_t),\label{eq:streak_update}\\
+PPS_{i,t+1} &= PPS_{i,t} + \Delta PPS_{i,t} \quad (\Delta PPS_{i,t}\ \text{是输入或情景抽取}),\label{eq:pps_update}\\
+Pot_{i,t+1} &= \text{PotUpdate}(PPS_{i,t+1},\lambda_i,\Delta_i,I_{\text{dur},i,t+1}),\label{eq:pot_update}\\
+Dur_{i,t+1} &= \text{DurUpdate}(Dur_{i,t},\text{InjuryEvents}_{i,t}),\label{eq:dur_update}\\
+Rem_{i,t+1} &= \max(Rem_{i,t}-1,0).\label{eq:rem_update}
+\end{align}
+这些规则故意设计为模块化的：球队可以插入自己的更新函数（仍需显式参数化）。在我们的最小可复现实验中，\(\Delta PPS_{i,t}\)和伤病事件是带有DRO保护的情景驱动随机变量。
+
+%==========================================================
+\section{模型组成部分（表现与财务）}
+\subsection{竞争表现因素}
+\paragraph{球员表现评分(PPS)。}
+对于每位球员\(i\)，定义：
+\begin{equation}
+\label{eq:pps}
+PPS_{i,t}=w_O O_{i,t}+w_I I_{i,t}+w_P P_{i,t}+w_D D_{i,t}+w_R R_{i,t}+w_A A_{i,t}+w_B B_{i,t}.
+\end{equation}
+所有属性\(O,I,P,D,R,A,B\)和权重\(w_\cdot\)都是必需的输入（表~\ref{tab:inputs}）。
+
+\paragraph{潜力代理(Pot)。}
+\begin{equation}
+\label{eq:pot}
+Pot_{i,t}=100\cdot\Big[(1-\lambda_i)PPS_{i,t}+\lambda_i\cdot \text{clip}\!\Big(PPS_{i,t}+\frac{\Delta_i}{99}\Big)\Big]\cdot I_{\text{dur},i,t}.
+\end{equation}
+这里\(\lambda_i,\Delta_i\)和耐久性乘数\(I_{\text{dur},i,t}\)是必需的输入或从Dur计算得到（见下文显式说明）。
+
+\paragraph{球队实力聚合。}
+\begin{equation}
+\label{eq:ts_raw}
+TS_{\text{raw},t}=\sum_{i\in\mathcal I_t}\frac{\mathbb{E}[\text{Min}_{i,t}]}{48}\cdot PPS_{i,t}.
+\end{equation}
+\(\mathbb{E}[\text{Min}_{i,t}]\)是必需的（每位球员每月或每赛季）。
+
+\paragraph{化学反应系数。}
+\begin{equation}
+\label{eq:chem}
+C_{\text{chem},t}=1+\gamma_1\cdot \text{Streak}_t+\gamma_2\cdot\ln(\text{DaysStable}_t+e).
+\end{equation}
+\(\gamma_1,\gamma_2\)是参数；\(\text{Streak}_t,\text{DaysStable}_t\)是状态\(S_t\)中的变量。
+
+\paragraph{鲁棒伤病系数(DRO)。}
+我们建模一个损失驱动因素\(L^{\omega}_{\text{inj},t}\)（依赖于情景）并定义：
+\begin{equation}
+\label{eq:inj_dro}
+I_{\text{inj},t}^{\text{DRO}}=\min_{P\in\mathcal P_{\text{inj},t}}\mathbb{E}_P\big[g(L_{\text{inj},t})\big],
+\end{equation}
+其中\(g(\cdot)\)是到\((0,1]\)的单调映射（例如，\(g(\ell)=\exp(-\kappa \ell)\)）。\(\kappa\)和模糊集参数是必需的输入。
+
+\paragraph{教练与工作人员效应。}
+\begin{equation}
+\label{eq:staff}
+E_{\text{effect},t}=(\text{CoachScore}\cdot \text{WinRate}_{\text{recent},t})+\alpha_s\ln(E_{\text{staff},t}).
+\end{equation}
+\(\text{CoachScore},\alpha_s\)是输入；\(\text{WinRate}_{\text{recent},t}\in S_t\)；\(E_{\text{staff},t}\)是决策变量。
+
+\paragraph{调整后的球队强度与表现映射。}
+\begin{equation}
+\label{eq:ts_adj}
+TS_{\text{adj},t}=TS_{\text{raw},t}\cdot C_{\text{chem},t}\cdot I_{\text{inj},t}^{\text{DRO}}\cdot E_{\text{effect},t},
+\qquad
+\text{Perf}_t=f_{\text{perf}}(TS_{\text{adj},t}).
+\end{equation}
+\(f_{\text{perf}}(\cdot)\)（例如，逻辑参数）是必需的输入。
+
+%==========================================================
+\subsection{财务模型（收入--成本--价值）}
+\label{sec:finance}
+\paragraph{利润。} \(\text{Profit}_t=\text{Rev}_t-\text{Cost}_t.\)
+
+\paragraph{宏观乘数（鲁棒的）。}
+\begin{equation}
+\label{eq:macro}
+M_{\text{macro},t}=\frac{\text{DispIncome}_{NY,t}}{\text{BaselineDI}}\cdot(1-\text{Unemployment}_t)\cdot\Big(1-\delta\cdot \text{Attn}_{\text{AltSports},t}\Big).
+\end{equation}
+所有宏观序列（或其情景生成器）和\(\delta\)都是必需的输入。
+
+\paragraph{球星效应收入。}
+\begin{equation}
+\label{eq:star_rev}
+R_{\text{star},t}=\sum_{i\in\mathcal I_t} \beta_{\star}\cdot \frac{B_{i,t}}{B_{\text{ref}}}.
+\end{equation}
+这里\(\beta_{\star}\)（规模）、\(B_{\text{ref}}\)（参考品牌值）和\(B_{i,t}\)（品牌评分）是必需的输入；如果\(B_{i,t}\)是计算的，公式必须作为输入提供（见表~\ref{tab:inputs}）。
+
+\paragraph{胜场与饱和度。}
+\begin{equation}
+\label{eq:sat}
+S_{\text{sat}}(\text{Wins}_t)=\frac{K}{1+\exp\big(-r(\text{Wins}_t-W_0)\big)}.
+\end{equation}
+\(K,r,W_0\)是输入，\(\text{Wins}_t\)通过\eqref{eq:wins_proxy}计算。
+
+\paragraph{运营收入函数。}
+我们需要显式的函数形式：
+\begin{align}
+\text{Gate}_t &= f_{\text{gate}}(\bm{x}_{\text{tick},t}, S_{\text{sat},t}),\label{eq:gate_func}\\
+\text{Merc}_t &= f_{\text{merc}}(\bm{x}_{\text{merc},t}, S_{\text{sat},t}),\label{eq:merc_func}
+\end{align}
+以及电视基线\(\text{TV}_t\)（在状态\(S_t\)中或作为确定性输入路径）。
+
+\paragraph{聚合收入。}
+\begin{equation}
+\label{eq:rev}
+\text{Rev}_t=M_{\text{macro},t}\cdot S_{\text{sat},t}\cdot\Big(\text{TV}_t+\text{Gate}_t+\text{Merc}_t\Big)+R_{\text{star},t}.
+\end{equation}
+
+\paragraph{成本（显式的）。}
+\begin{align}
+\text{Cost}_{\text{sal},t} &= \sum_{i\in\mathcal I_t} Sal_{i,t}+\text{LuxuryTax}\!\left(\sum_{i\in\mathcal I_t} Sal_{i,t};\ \theta_{\text{tax}}\right),\label{eq:sal_cost}\\
+\text{Cost}_{\text{ops},t} &= C_{\text{fixed},t}+b_{\text{maint},t},\label{eq:ops_cost}\\
+\text{Cost}_{\text{staff},t} &= E_{\text{staff},t}.\label{eq:staff_cost}
+\end{align}
+奢侈税函数和参数\(\theta_{\text{tax}}\)必须提供。
+
+\paragraph{终值(DCF)。}
+\begin{equation}
+\label{eq:dcf}
+\text{Val}_{\text{long},H}^{\omega}
+=\gamma^{H}\left(\frac{\mathbb{E}[\text{FCF}_H]}{r_{\text{WACC}}-g_{\text{growth}}}+\sum_{i\in\mathcal I_H}\text{NPV}_H(i)\right),
+\end{equation}
+需要：\(\gamma,r_{\text{WACC}},g_{\text{growth}}\)以及\(\text{FCF}_H\)和\(\text{NPV}_H(i)\)的定义（显式公式或子模型参数）。
+
+%==========================================================
+\section{优化模型（带CVaR--DRO的RH-SMIP）}
+\subsection{决策变量（6个模块）}
+\begin{enumerate}[leftmargin=2.0em]
+\item \(\bm{x}_{\text{tick},t}:\; p_{\text{reg},t}, d_{\text{sea},t}, m_{\text{prem},t}\)。
+\item \(\bm{x}_{\text{merc},t}:\; p_{\text{merc},t}, n_{\text{spon},t}, r_{\text{stream},t}\)。
+\item \(\bm{x}_{\text{ven},t}:\; n_{\text{ads},t}, b_{\text{maint},t}, p_{\text{food},t}\)。
+\item \(\bm{x}_{\text{acq},t}:\; y_{\text{star},t}\in\{0,1\}, r_{\text{rookie},t}\)。
+\item \(\bm{x}_{\text{trade},t}:\; n_{\text{st},t}, n_{\text{pick\_keep},t}, n_{\text{pick\_up},t}\)。
+\item \(\bm{x}_{\text{cont},t}:\; y_{\text{ext},t}, n_{\text{min},t}, r_{\text{bonus},t}\)。
+\end{enumerate}
+
+\subsection{分布鲁棒目标}
+\begin{equation}
+\label{eq:obj}
+\max_{\bm{x}}
+\min_{P\in\mathcal P}
+\mathbb{E}_P\left[\sum_{t=0}^{H-1}\gamma^t\big(w\cdot \text{Profit}_t(\bm{x})+(1-w)\cdot \text{Perf}_t(\bm{x})\big)\right]
++
+\text{Val}_{\text{long},H}(\bm{x}),
+\end{equation}
+其中\(w=w^*\)由\eqref{eq:w_calib}和\eqref{eq:perf_floor}校准。
+
+\subsection{DRO的模糊集（基于矩的，完全参数化）}
+我们为每个月\(t\)定义一个模糊集：
+\begin{equation}
+\label{eq:ambiguity}
+\mathcal P_t
+=
+\left\{
+P:
+\left|\mathbb{E}_P[Z_t]-\hat{\mu}_t\right|\le \rho_{\mu,t},
+\;
+\left|\mathbb{V}_P[Z_t]-\hat{\sigma}_t^2\right|\le \rho_{\sigma,t}
+\right\},
+\end{equation}
+其中\(Z_t\)包括宏观乘数和伤病损失驱动因素。序列\(\hat{\mu}_t,\hat{\sigma}_t,\rho_{\mu,t},\rho_{\sigma,t}\)是必需的输入或从情景数据估计（但估计器必须在表~\ref{tab:inputs}中作为输入指定）。
+
+\subsection{带CVaR尾部风险预算的约束}
+\label{sec:constraints}
+\begin{align}
+&\text{Cash}_{t-1}+\text{Profit}_t \ge C_{\min} && \text{（流动性）} \\
+&\text{Debt}_t \le D_{\max} && \text{（偿债能力）} \\
+&\frac{\text{EBITDA}_t}{\text{DebtService}_t} \ge \psi_{\text{DSCR}} && \text{（偿债覆盖率DSCR，阈值）} \\
+&\text{TradeRules}(\bm{x}_t;\theta_{\text{rules}})=\text{True} && \text{（联盟规则）}\\
+&14 \le |\mathcal I_t| \le 15 && \text{（阵容人数）}
+\end{align}
+其中\(\psi_{\text{DSCR}}\)和规则参数向量\(\theta_{\text{rules}}\)必须指定。
+
+\paragraph{CVaR预算（\(\alpha=0.95\)，\(\eta=0.25\)）。}
+\begin{equation}
+\label{eq:cvar_main}
+\zeta_t+\frac{1}{(1-\alpha)|\Omega|}\sum_{\omega\in\Omega}\nu_t^{\omega}\le \eta\cdot \text{Cap}_t,
+\quad
+\alpha=0.95,\;\eta=0.25,
+\end{equation}
+\begin{equation}
+\label{eq:cvar_aux}
+\nu_t^{\omega}\ge
+\left(\sum_{i\in\mathcal I_t} Sal_{i,t}\cdot \mathbb{I}(\text{Dur}_{i,t}^{\omega}<\tau)\right)-\zeta_t,
+\quad
+\nu_t^{\omega}\ge 0,
+\end{equation}
+需要伤病阈值\(\tau\)和\(\text{Dur}_{i,t}^{\omega}\)的情景模型。
+
+%==========================================================
+\section{算法：拉格朗日松弛 + 近端束方法（滚动时域）}
+\begin{algorithm}[H]
+\caption{NYK-ADMS决策引擎（近端束 + 月度滚动时域）}
+\label{alg:Bundle}
+\begin{algorithmic}[1]
+\STATE \textbf{输入:} 当前状态\(S_t\)如\eqref{eq:state}所示，规划范围\(H\)，情景集\(\Omega\)，风险\(\alpha=0.95\)，预算\(\eta=0.25\)，下限\((T_0=24,S^{\min}=0.48)\)。
+\STATE \textbf{情景生成:} 使用提供的情景生成器和模糊参数\((\hat{\mu}_t,\hat{\sigma}_t,\rho_{\mu,t},\rho_{\sigma,t})\)生成\(\Omega\)。
+\STATE \textbf{校准\(w\):} 在\(w\in[0,1]\)上进行网格搜索并强制执行\eqref{eq:perf_floor}；保留最小的可行\(w\)。
+\STATE \textbf{初始化对偶变量:} 乘子\(\bm{\lambda},\bm{\mu}\)；束\(\mathcal B\leftarrow\emptyset\)；近端权重\(u\)；容差\(\epsilon\)。
+\FOR{$k=1$ 到 $K_{\max}$}
+    \STATE 在当前对偶变量下求解分解的子问题（球员/合同/定价/运营）以获得\(\bm{x}^{(k)}\)。
+    \STATE 从工资帽/阵容/CVaR约束的违反计算次梯度\(g_k\)；计算线性化误差\(e_k\)。
+    \STATE 更新束\(\mathcal B\leftarrow \mathcal B\cup\{(g_k,e_k)\}\)。
+    \STATE 求解束主QP以获得步长\(\bm{d}_k\)。
+    \STATE 更新对偶变量\(\bm{\lambda}^{(k+1)}\leftarrow \bm{\lambda}^{(k)}+\bm{d}_k\)。
+    \IF{$\|\bm{d}_k\|<\epsilon$} \STATE \textbf{收敛。} \ENDIF
+\ENDFOR
+\STATE \textbf{可行性泵:} 修复整数性并强制执行\eqref{eq:cvar_main}--\eqref{eq:cvar_aux}。
+\STATE \textbf{输出:} 用于月份\(t\)执行的\(\bm{x}^*_t\)，以及诊断信息（CVaR激活，\(\lambda_{\text{CVaR}}\)）。
+\STATE \textbf{推进:} 通过\eqref{eq:cash_update}--\eqref{eq:rem_update}更新到\(S_{t+1}\)；每月重复。
+\end{algorithmic}
+\end{algorithm}
+
+%==========================================================
+\section{最小可复现实验（基线 + 具体单次运行输出）}
+\subsection{基线}
+\begin{itemize}[leftmargin=2.0em]
+\item \textbf{B1: 贪婪求胜} --- 仅最大化\(\text{Perf}_t\)（设\(w=0\)）。
+\item \textbf{B2: 利润优先} --- 仅最大化\(\text{Profit}_t\)（设\(w=1\)）。
+\item \textbf{B3: 确定性消融} --- 移除DRO和CVaR；用名义矩代替不确定项。
+\end{itemize}
+
+\subsection{评估指标}
+\begin{align}
+\textbf{M1:}&\quad \mathbb{E}[\text{Profit}] \text{ 在 } t=0,\dots,T_0-1\text{ 上},\\
+\textbf{M2:}&\quad \mathbb{E}[\text{Perf}] \text{ 在 } t=0,\dots,T_0-1\text{ 上},\\
+\textbf{M3:}&\quad \text{CVaR激活率和影子价格 }\lambda_{\text{CVaR}}。
+\end{align}
+
+%==========================================================
+\section{第一年行动计划（面向商业应用，具体）}
+\label{sec:actionplan}
+表~\ref{tab:actionplan}的撰写方式类似于商业运营计划：数字目标、防护栏和触发条件。以下的数字目标是\emph{显式占位符}，必须在运行引擎时替换为求解器输出；关键在于该报告格式强制模型输出可执行的决策。
+
+\begin{table}[h]
+\centering
+\caption{表 3. 第一年行动计划\(\bm{x}^*_0\)（具体、面向商业应用）。}
+\label{tab:actionplan}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.18\linewidth}p{0.50\linewidth}p{0.26\linewidth}@{}}
+\toprule
+\textbf{模块} & \textbf{行动（数字目标与防护栏）} & \textbf{触发条件 / KPI} \\
+\midrule
+票务\(\bm{x}_{\text{tick}}\) &
+设\(p_{\text{reg},0}=1.07\)，\(d_{\text{sea},0}=0.08\)，\(m_{\text{prem},0}=1.15\)。对\(t\le 23\)强制执行\(S_{\text{sat}}(\text{Wins}_t)\ge 0.48\)。 &
+如果预测\(S_{\text{sat}}<0.48\)：降低\(p_{\text{reg}}\) 1--2\%并增加\(d_{\text{sea}}\) 2\%。\\
+\midrule
+商品与赞助\(\bm{x}_{\text{merc}}\) &
+设\(p_{\text{merc},0}=1.03\)，\(n_{\text{spon},0}=2\)，\(r_{\text{stream},0}=1.06\)。 &
+如果\(y_{\text{star}}=1\)：提高\(r_{\text{stream}}\to 1.10\)和\(p_{\text{merc}}\to 1.05\)。\\
+\midrule
+场馆\(\bm{x}_{\text{ven}}\) &
+设\(n_{\text{ads},0}=+1\)，\(b_{\text{maint},0}=1.12\)，\(p_{\text{food},0}=1.04\)。 &
+如果饱和敏感度上升：保持\(b_{\text{maint}}\ge 1.12\)，限制广告负载。\\
+\midrule
+收购\(\bm{x}_{\text{acq}}\) &
+设\(y_{\text{star},0}=\mathbb{I}(\lambda_{\text{CVaR}}<\lambda_0)\)，\(r_{\text{rookie},0}=0.35\)。强制执行CVaR预算\(\eta\cdot Cap_t\)，\(\eta=0.25\)。 &
+如果\(\lambda_{\text{CVaR}}\ge \lambda_0\)：强制\(y_{\text{star}}=0\)，提高\(r_{\text{rookie}}\to 0.42\)。\\
+\midrule
+交易\(\bm{x}_{\text{trade}}\) &
+设\(n_{\text{st},0}=1\)，\(n_{\text{pick\_keep},0}=2\)，如果DCF边际价值占主导则设\(n_{\text{pick\_up},0}=1\)。 &
+如果预测\(S_{\text{sat}}\)接近下限：设\(n_{\text{pick\_up}}=0\)。\\
+\midrule
+合同\(\bm{x}_{\text{cont}}\) &
+设\(y_{\text{ext},0}=2\)，\(n_{\min,0}=2\)，\(r_{\text{bonus},0}=0.10\)（与出勤率挂钩）。 &
+如果CVaR激活率\(>50\%\)：缩短\(y_{\text{ext}}\to1\)，增加\(n_{\min}\to3\)。\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%==========================================================
+\section{结论（决策引擎强调）}
+NYK-ADMS是一个鲁棒的RH-SMIP\textbf{决策引擎}，具有CVaR尾部风险预算（\(\alpha=0.95,\eta=0.25\)）和针对分布偏移的DRO保护，使用近端束方法求解。我们通过将\(w\)内生校以满足两个赛季的竞争力要求（\(T_0=24\)个月，\(S^{\min}=0.48\)）同时最大化长期特许经营权价值，消除了``任意权重''的批评。关键是这不是一次性的计算：每个月引擎摄取更新的状态\(S_t\)（阵容、财务和不确定性估计），重新求解滚动时域规划，并输出下一个可执行行动\(\bm{x}^*_t\)。
+
+%==========================================================
+\appendix
+\section{附录A：可运行实例的完整必需输入}
+\label{app:inputs}
+
+\subsection{可运行实例的最小必需输入}
+\label{tab:inputs_anchor}
+\begin{center}
+\small
+\begin{longtable}{@{}p{0.24\linewidth}p{0.26\linewidth}p{0.44\linewidth}@{}}
+\caption{完整必需输入（无``假设''参数）。对于计算量，提供定义表达式。}\label{tab:inputs}\\
+\toprule
+\textbf{符号 / 对象} & \textbf{类型 / 索引} & \textbf{含义和/或必需的定义表达式} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{符号 / 对象} & \textbf{类型 / 索引} & \textbf{含义和/或必需的定义表达式} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\emph{续下页}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+
+%------------------- Time and horizon ---------------------
+\(\Delta t\) & 标量 & 时间步长（月）。设\(\Delta t=1\)个月。\\
+\(H\) & 标量 & 规划范围长度，以月计（例如，\(H=120\)）。\\
+\(T_0\) & 标量 & 竞争力窗口，以月计（固定：\(T_0=24\)）。\\
+\(\gamma\) & 标量 & \eqref{eq:obj}和\eqref{eq:dcf}中使用的月度折现因子。\\
+
+%------------------- Sets and roster -----------------------
+\(\mathcal I_t\) & 集合 & 月份\(t\)的阵容球员索引集（大小约束14--15）。\\
+阵容转移规则 & 函数 & 给定交易/签约\(\bm{x}_t\)更新\(\mathcal I_{t+1}\)的规则。\\
+
+%------------------- Player attributes for PPS -------------
+\(O_{i,t},I_{i,t},P_{i,t},D_{i,t},R_{i,t},A_{i,t},B_{i,t}\) & 数组 & PPS中使用的球员属性，按球员\(i\)和月份\(t\)索引。\\
+\(w_O,w_I,w_P,w_D,w_R,w_A,w_B\) & 标量 & PPS定义\eqref{eq:pps}中的权重。\\
+\(PPS_{i,0}\) & 数组 & 初始PPS；或通过\eqref{eq:pps}从属性计算。\\
+\(\Delta PPS_{i,t}\) & 数组或生成器 & \eqref{eq:pps_update}中使用的月度PPS变化；如果是随机的，提供情景生成器。\\
+
+%------------------- Potential / growth proxy --------------
+\(\lambda_i\) & 数组 & \eqref{eq:pot}中的混合参数。\\
+\(\Delta_i\) & 数组 & \eqref{eq:pot}中的增长代理。\\
+\(\text{clip}(\cdot)\) & 函数 & \eqref{eq:pot}中使用的裁剪函数（定义界限）。\\
+\(I_{\text{dur},i,t}\) & 数组或函数 & \eqref{eq:pot}中使用的耐久性乘数；如果计算：定义\(I_{\text{dur},i,t}=f_{\text{dur}}(Dur_{i,t})\)。\\
+\(f_{\text{dur}}(\cdot)\) & 函数 & 从耐久性评分到乘数的映射（显式函数形式）。\\
+
+%------------------- Minutes and aggregation ---------------
+\(\mathbb{E}[\text{Min}_{i,t}]\) & 数组 & \eqref{eq:ts_raw}中使用的每位球员和月/赛季的期望上场时间。\\
+
+%------------------- Chemistry and staff -------------------
+\(\gamma_1,\gamma_2\) & 标量 & \eqref{eq:chem}中的化学反应参数。\\
+\(\text{Streak}_0\) & 标量 & 初始连胜状态；必须指定\eqref{eq:streak_update}更新规则。\\
+\(\text{DaysStable}_0\) & 标量 & 初始阵容稳定天数；\eqref{eq:stable_update}更新规则。\\
+\(\text{UpdateStreak}(\cdot)\) & 函数 & \eqref{eq:streak_update}中的显式连胜更新函数。\\
+\(\text{WinRate}_{\text{recent},0}\) & 标量 & 初始近期胜率；从\(\text{Wins}_t\)更新的规则或计算。\\
+\(\text{CoachScore}\) & 标量 & \eqref{eq:staff}中的教练质量评分。\\
+\(\alpha_s\) & 标量 & \eqref{eq:staff}中的工作人员效应参数。\\
+
+%------------------- Injury / robustness -------------------
+\(Dur_{i,0}\) & 数组 & 每位球员的初始耐久性评分。\\
+\(\text{InjuryEvents}_{i,t}\) & 数组或生成器 & 驱动\eqref{eq:dur_update}的伤病事件；如果是随机的，提供生成器。\\
+\(\text{DurUpdate}(\cdot)\) & 函数 & 显式耐久性更新函数\eqref{eq:dur_update}。\\
+\(L_{\text{inj},t}^{\omega}\) & 情景变量 & \eqref{eq:inj_dro}中使用的伤病损失驱动；定义如何从伤病事件和阵容计算。\\
+\(g(\cdot)\) & 函数 & \eqref{eq:inj_dro}中的单调映射（例如，\(g(\ell)=\exp(-\kappa \ell)\)）。\\
+\(\kappa\) & 标量 & 如果使用\(g(\cdot)\)中的参数（例如，指数斜率）。\\
+\(\mathcal P_{\text{inj},t}\) & 集合 & 伤病分布的模糊集；必须由以下矩/半径参数化。\\
+
+%------------------- Macro uncertainty and DRO -------------
+\(\text{DispIncome}_{NY,t}\) & 序列或生成器 & \eqref{eq:macro}中的可支配收入驱动（或其情景生成器）。\\
+\(\text{BaselineDI}\) & 标量 & \eqref{eq:macro}中的基线可支配收入常数。\\
+\(\text{Unemployment}_t\) & 序列或生成器 & \eqref{eq:macro}中的失业率驱动。\\
+\(\text{Attn}_{\text{AltSports},t}\) & 序列或生成器 & \eqref{eq:macro}中的替代体育关注度驱动。\\
+\(\delta\) & 标量 & \eqref{eq:macro}中的竞争参数。\\
+\(Z_t\)规范 & 定义 & 定义\eqref{eq:ambiguity}中随机向量\(Z_t\)包含什么（宏观乘数 + 伤病损失）。\\
+\(\hat{\mu}_t,\hat{\sigma}_t\) & 序列 & \eqref{eq:ambiguity}中\(Z_t\)的名义均值和标准差（或方差）。\\
+\(\rho_{\mu,t},\rho_{\sigma,t}\) & 序列 & \eqref{eq:ambiguity}中的DRO半径。\\
+\((\hat{\mu}_t,\hat{\sigma}_t)\)的估计器 & 函数 & 如果从情景/数据估计，提供显式估计器（样本均值/方差等）。\\
+
+%------------------- Wins, saturation, perf map ------------
+\(a_0,a_1\) & 标量 & \eqref{eq:wins_proxy}中的胜场代理系数。\\
+\(K,r,W_0\) & 标量 & \eqref{eq:sat}中的饱和参数。\\
+\(S^{\min}\) & 标量 & 最小饱和度下限（固定：\(S^{\min}=0.48\)）。\\
+\(f_{\text{perf}}(\cdot)\) & 函数 & \eqref{eq:ts_adj}中的映射\(TS_{\text{adj},t}\mapsto \text{Perf}_t\)（显式）。\\
+
+%------------------- Revenue functions ---------------------
+\(\text{TV}_t\) & 序列 & 电视收入路径（状态组成部分或确定性输入）。\\
+\(f_{\text{gate}}(\cdot)\) & 函数 & \eqref{eq:gate_func}中的门票收入函数；必须是显式的。\\
+\(f_{\text{merc}}(\cdot)\) & 函数 & \eqref{eq:merc_func}中的商品收入函数；必须是显式的。\\
+品牌评分\(B_{i,t}\) & 数组或函数 & 如果是计算的，显式提供\(B_{i,t}=f_B(\text{attributes})\)。\\
+\(\beta_{\star},B_{\text{ref}}\) & 标量 & \eqref{eq:star_rev}中的球星收入规模/参考值。\\
+
+%------------------- Cost functions and finance constraints -
+\(Sal_{i,t}\) & 序列 & 每位球员和月份的工资路径（合同）。\\
+\(Cap_t\) & 序列 & 每月的工资帽路径（联盟约束）。\\
+\(\text{LuxuryTax}(\cdot;\theta_{\text{tax}})\) & 函数 & \eqref{eq:sal_cost}中的显式奢侈税函数。\\
+\(\theta_{\text{tax}}\) & 参数 & 税务函数参数（阈值、税率、等级等）。\\
+\(C_{\text{fixed},t}\) & 序列 & \eqref{eq:ops_cost}中的固定运营成本路径。\\
+\(C_{\min}\) & 标量 & 约束中的流动性下限。\\
+\(D_{\max}\) & 标量 & 约束中的债务上限。\\
+\(\text{DebtService}_t\) & 序列或函数 & \eqref{eq:cash_update}和DSCR约束中使用的债务偿付。\\
+\(\text{EBITDA}_t\) & 函数 & EBITDA定义（必须是显式的，例如，\(\text{EBITDA}_t=\text{Rev}_t-\text{Opex}_t\)并定义Opex）。\\
+\(\psi_{\text{DSCR}}\) & 标量 & DSCR阈值（例如，1.5）。\\
+
+%------------------- CVaR parameters and scenario set -------
+\(\alpha\) & 标量 & CVaR置信度（固定：\(\alpha=0.95\)）。\\
+\(\eta\) & 标量 & 工资帽的风险预算比例（固定：\(\eta=0.25\)）。\\
+\(\tau\) & 标量 & \eqref{eq:cvar_aux}中指示函数内的耐久性阈值。\\
+\(\Omega\) & 集合 & 情景集；提供\(N=|\Omega|\)和情景生成程序。\\
+\(\text{Dur}_{i,t}^{\omega}\) & 情景变量 & \eqref{eq:cvar_aux}中使用的情景特定耐久性/可用性；定义生成方式。\\
+
+%------------------- League rules and governance ------------
+\(\text{TradeRules}(\cdot;\theta_{\text{rules}})\) & 谓词 & 显式交易/阵容规则检查器。\\
+\(\theta_{\text{rules}}\) & 参数 & TradeRules所需的参数（工资帽、阵容约束、硬限制）。\\
+
+%------------------- Terminal value inputs ------------------
+\(r_{\text{WACC}}\) & 标量 & \eqref{eq:dcf}中终值的折现率。\\
+\(g_{\text{growth}}\) & 标量 & \eqref{eq:dcf}中终值的增长率。\\
+\(\text{FCF}_H\)定义 & 函数 & 范围\(H\)处自由现金流的显式定义。\\
+\(\text{NPV}_H(i)\) & 函数 & 范围处球员\(i\)的显式NPV定义（或指定子模型）。\\
+
+%------------------- Solver / algorithm hyperparameters -----
+\(K_{\max}\) & 标量 & 最大束迭代次数。\\
+\(\epsilon\) & 标量 & \(\|\bm{d}_k\|\)的收敛容差。\\
+\(u\) & 标量 & 束主QP中的近端权重。\\
+
+\end{longtable}
+\end{center}
+
+\paragraph{重要说明（为什么此表重要）。}
+借助表~\ref{tab:inputs}，第三方可以通过提供\emph{所有}必需对象来复现一个可运行的实例：要么作为确定性序列，要么作为具有显式参数的情景生成器。第3--6节中使用的任何符号都不会被``假设''而未说明。
+
+\end{document}

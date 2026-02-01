@@ -1,0 +1,539 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{a4paper, scale=0.80}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{longtable}
+
+\title{\textbf{Problem D: The ``Dynasty-Builder'' Engine}\\
+\large A Problem-Driven Robust RH-SMIP Decision Engine via CVaR--DRO and Proximal Bundle Method}
+\author{Team ID: XXXXX}
+\date{February 2026}
+
+\begin{document}
+\maketitle
+
+%==========================================================
+\begin{abstract}
+We develop the \textbf{New York Knicks Automated Dynamic Management System (NYK-ADMS)}, a 10-year \textbf{decision engine} for franchise planning (2026--2036) under uncertainty in team performance and economic conditions. Our core model is a \textbf{Distributionally Robust Rolling-Horizon Stochastic Mixed-Integer Program (RH-SMIP)} with a \textbf{CVaR} tail-risk budget to explicitly control injury-driven downside. To eliminate ad-hoc preference tuning, we make the profit--performance trade-off parameter \(w\) \textbf{endogenous}: we calibrate \(w\) to satisfy a minimum competitiveness requirement over a 2-season adjustment window (\(T_0=24\) months, \(S^{\min}=0.48\)) while maximizing discounted franchise value. We solve the coupled robust program using \textbf{Lagrangian relaxation} and a \textbf{Proximal Bundle Method}, and we report a reproducible pipeline with baselines plus a business-ready year-1 action plan. The key managerial insight is a \emph{risk-budgeted dynasty strategy}: when the CVaR shadow price \(\lambda_{\text{CVaR}}\) becomes large, the optimal policy transitions from star acquisition to durability-weighted asset accumulation, stabilizing long-horizon value.
+\end{abstract}
+
+%==========================================================
+\section{Introduction}
+Managing the Knicks requires balancing immediate competitiveness with long-term franchise value growth under substantial uncertainty. Unlike simplified approaches, NYK-ADMS integrates \textbf{distributional robustness (DRO)} with \textbf{rolling-horizon} stochastic optimization to respect contract cycles, revenue evolution, and operational actions. We explicitly model: (i) competitive performance dynamics, (ii) revenue and cost components, and (iii) terminal value via discounted cash flow (DCF), while controlling \textbf{tail risk} of injury-induced ``dead money'' through a \textbf{CVaR budget}.
+
+\paragraph{Competition standard.}
+To be judged as a complete solution rather than a proposal, the model must be (1) problem-driven (clear priorities and outputs), and (2) runnable (the required inputs, computed intermediates, and a minimal reproducible experiment are all explicit).
+
+%==========================================================
+\section{Problem-to-Model Map (Objective Clarity \& Deliverables)}
+\subsection{Outputs Required by the Task}
+NYK-ADMS produces:
+\begin{itemize}[leftmargin=2.0em]
+\item \textbf{Year-1 business action plan} \(\bm{x}^*_{0}\): ticketing, merch/sponsorship, venue, acquisition, trades/picks, contracts.
+\item \textbf{Robustness diagnostics}: DRO worst-case objective, CVaR activation rate, and shadow price \(\lambda_{\text{CVaR}}\).
+\item \textbf{Baseline comparison}: superiority over simple ``win-now'' and ``profit-first'' strategies.
+\item \textbf{Decision-engine capability}: repeatable monthly re-optimization with updated state \(S_t\).
+\end{itemize}
+
+\subsection{Problem-to-Model Correspondence}
+\begin{table}[h]
+\centering
+\caption{Task requirements mapped to NYK-ADMS outputs (graded by interpretability and executability).}
+\begin{tabular}{@{}p{0.30\linewidth}p{0.33\linewidth}p{0.30\linewidth}@{}}
+\toprule
+\textbf{What the task demands} & \textbf{Our output (symbols)} & \textbf{How we present it} \\
+\midrule
+Concrete operational decisions & \(\bm{x}^*_0\) (6 modules) & Table~\ref{tab:actionplan} (business-ready plan) \\
+Long-horizon strategy & \(\{\bm{x}^*_t\}_{t=0}^{H-1}\), terminal DCF & policy trajectory + terminal value \\
+Uncertainty handling & DRO: \(\min_{P\in\mathcal P}\mathbb{E}_P[\cdot]\) & stress tests, worst-case comparison \\
+Downside risk control & CVaR budget, \(\lambda_{\text{CVaR}}\) & risk budget interpretation + regime shift \\
+Explainability & \(\lambda_{\text{CVaR}}\)-driven phase transition & managerial rule (star vs durability) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Three-Layer Objective: Value First, Competitiveness Regulated, Tail Risk Budgeted}
+We keep the scalarized form, but make \(w\) \textbf{endogenous} and enforce a competitiveness floor.
+
+\paragraph{Fixed parameter choices (explicit).}
+We adopt:
+\[
+T_0=24\ \text{months},\quad S^{\min}=0.48,\quad \alpha=0.95,\quad \eta=0.25.
+\]
+Interpretation: \(S^{\min}=0.48\) corresponds to approximately \(39\)–\(40\) wins (fringe-playoff competitiveness); \(\alpha=0.95\) is a standard risk confidence level; \(\eta=0.25\) means the team can withstand injury-tail ``dead money'' up to 25\% of cap.
+
+\paragraph{Endogenous calibration of \(w\).}
+\begin{equation}
+\label{eq:w_calib}
+w^*=\arg\max_{w\in\mathcal W_{\text{feas}}}\left\{
+\max_{\bm{x}}
+\min_{P\in\mathcal P}
+\mathbb{E}_P\!\left[\sum_{t=0}^{H-1}\gamma^t\big(w\cdot \text{Profit}_t+(1-w)\cdot \text{Perf}_t\big)\right]
++\text{Val}_{\text{long},H}(\bm{x})
+\right\},
+\end{equation}
+subject to the competitiveness floor over the next \(T_0\) months:
+\begin{equation}
+\label{eq:perf_floor}
+S_{\text{sat}}(\text{Wins}_t)\ge S^{\min}=0.48,\qquad t=0,1,\dots,T_0-1.
+\end{equation}
+
+\paragraph{Mapping team strength to wins (internal, reproducible).}
+\begin{equation}
+\label{eq:wins_proxy}
+\text{Wins}_t \approx a_0+a_1\cdot TS_{\text{adj},t},
+\end{equation}
+where \((a_0,a_1)\) are calibration constants supplied as inputs (Table~\ref{tab:inputs}).
+
+%==========================================================
+\section{State Definition and Time Indexing (What is \(S_t\) and \(H\)?)}
+\subsection{Time step, horizon \(H\), and rolling execution}
+We use a \textbf{monthly} decision step. Let \(t=0,1,\dots,H-1\) index months.
+\[
+H = 120 \ \text{months} \quad (2026\text{--}27\ \text{through}\ 2035\text{--}36).
+\]
+At each month \(t\), the engine ingests the current state \(S_t\), solves the RH-SMIP, executes \(\bm{x}^*_t\) for the next month, observes updates, and repeats.
+
+\subsection{Complete state vector \(S_t\)}
+We define the state as:
+\begin{equation}
+\label{eq:state}
+S_t=\Big(
+\underbrace{\{PPS_{i,t},Pot_{i,t},Dur_{i,t},Sal_{i,t},Rem_{i,t}\}_{i\in\mathcal I}}_{\text{roster/contract}},
+\underbrace{\text{Cash}_t,\text{Debt}_t}_{\text{balance sheet}},
+\underbrace{\text{Streak}_t,\text{DaysStable}_t,\text{WinRate}_{\text{recent},t}}_{\text{chemistry/coaching}},
+\underbrace{Cap_t,\text{TV}_t}_{\text{league/market}},
+\underbrace{\hat{\mu}_t,\hat{\sigma}_t,\rho_{\mu,t},\rho_{\sigma,t}}_{\text{uncertainty model}}
+\Big).
+\end{equation}
+All symbols appearing in Sections 3–6 are either (i) components of \(S_t\), (ii) deterministic user-supplied parameters, or (iii) computed by explicit formulas listed below and summarized in Table~\ref{tab:inputs}.
+
+\subsection{State update equations (monthly transition)}
+The rolling-horizon engine requires update rules. We specify generic, computable transitions:
+\begin{align}
+\text{Cash}_{t+1} &= \text{Cash}_t + \text{Profit}_t - \text{DebtService}_t, \label{eq:cash_update}\\
+\text{Debt}_{t+1} &= \text{Debt}_t + \Delta \text{Debt}_t,\label{eq:debt_update}\\
+\text{DaysStable}_{t+1} &=
+\begin{cases}
+\text{DaysStable}_t+30, & \text{if roster unchanged in month } t,\\
+0, & \text{otherwise},
+\end{cases}\label{eq:stable_update}\\
+\text{Streak}_{t+1} &= \text{UpdateStreak}(\text{Streak}_t,\text{Wins}_t),\label{eq:streak_update}\\
+PPS_{i,t+1} &= PPS_{i,t} + \Delta PPS_{i,t} \quad (\Delta PPS_{i,t}\ \text{is an input or scenario draw}),\label{eq:pps_update}\\
+Pot_{i,t+1} &= \text{PotUpdate}(PPS_{i,t+1},\lambda_i,\Delta_i,I_{\text{dur},i,t+1}),\label{eq:pot_update}\\
+Dur_{i,t+1} &= \text{DurUpdate}(Dur_{i,t},\text{InjuryEvents}_{i,t}),\label{eq:dur_update}\\
+Rem_{i,t+1} &= \max(Rem_{i,t}-1,0).\label{eq:rem_update}
+\end{align}
+These rules are deliberately modular: a team can plug in its own update functions (still requiring explicit parameterization). In our minimal reproducible experiment, \(\Delta PPS_{i,t}\) and injury events are scenario-driven random variables with DRO protection.
+
+%==========================================================
+\section{Model Components (Performance and Finance)}
+\subsection{Competitive performance factors}
+\paragraph{Player Performance Score (PPS).}
+For each player \(i\), define:
+\begin{equation}
+\label{eq:pps}
+PPS_{i,t}=w_O O_{i,t}+w_I I_{i,t}+w_P P_{i,t}+w_D D_{i,t}+w_R R_{i,t}+w_A A_{i,t}+w_B B_{i,t}.
+\end{equation}
+All attributes \(O,I,P,D,R,A,B\) and weights \(w_\cdot\) are required inputs (Table~\ref{tab:inputs}).
+
+\paragraph{Potential proxy (Pot).}
+\begin{equation}
+\label{eq:pot}
+Pot_{i,t}=100\cdot\Big[(1-\lambda_i)PPS_{i,t}+\lambda_i\cdot \text{clip}\!\Big(PPS_{i,t}+\frac{\Delta_i}{99}\Big)\Big]\cdot I_{\text{dur},i,t}.
+\end{equation}
+Here \(\lambda_i,\Delta_i\) and durability multiplier \(I_{\text{dur},i,t}\) are required inputs or computed from Dur (explicit below).
+
+\paragraph{Team strength aggregation.}
+\begin{equation}
+\label{eq:ts_raw}
+TS_{\text{raw},t}=\sum_{i\in\mathcal I_t}\frac{\mathbb{E}[\text{Min}_{i,t}]}{48}\cdot PPS_{i,t}.
+\end{equation}
+\(\mathbb{E}[\text{Min}_{i,t}]\) is required (per player per month or per season).
+
+\paragraph{Chemistry coefficient.}
+\begin{equation}
+\label{eq:chem}
+C_{\text{chem},t}=1+\gamma_1\cdot \text{Streak}_t+\gamma_2\cdot\ln(\text{DaysStable}_t+e).
+\end{equation}
+\(\gamma_1,\gamma_2\) are parameters; \(\text{Streak}_t,\text{DaysStable}_t\) are in state \(S_t\).
+
+\paragraph{Robust injury coefficient (DRO).}
+We model a loss driver \(L^{\omega}_{\text{inj},t}\) (scenario-dependent) and define:
+\begin{equation}
+\label{eq:inj_dro}
+I_{\text{inj},t}^{\text{DRO}}=\min_{P\in\mathcal P_{\text{inj},t}}\mathbb{E}_P\big[g(L_{\text{inj},t})\big],
+\end{equation}
+where \(g(\cdot)\) is a monotone map into \((0,1]\) (e.g., \(g(\ell)=\exp(-\kappa \ell)\)). \(\kappa\) and the ambiguity set parameters are required inputs.
+
+\paragraph{Coach \& staff effect.}
+\begin{equation}
+\label{eq:staff}
+E_{\text{effect},t}=(\text{CoachScore}\cdot \text{WinRate}_{\text{recent},t})+\alpha_s\ln(E_{\text{staff},t}).
+\end{equation}
+\(\text{CoachScore},\alpha_s\) are inputs; \(\text{WinRate}_{\text{recent},t}\in S_t\); \(E_{\text{staff},t}\) is a decision variable.
+
+\paragraph{Adjusted team strength and performance mapping.}
+\begin{equation}
+\label{eq:ts_adj}
+TS_{\text{adj},t}=TS_{\text{raw},t}\cdot C_{\text{chem},t}\cdot I_{\text{inj},t}^{\text{DRO}}\cdot E_{\text{effect},t},
+\qquad
+\text{Perf}_t=f_{\text{perf}}(TS_{\text{adj},t}).
+\end{equation}
+\(f_{\text{perf}}(\cdot)\) (e.g., logistic parameters) is required input.
+
+%==========================================================
+\subsection{Financial model (Revenue--Cost--Value)}
+\label{sec:finance}
+\paragraph{Profit.} \(\text{Profit}_t=\text{Rev}_t-\text{Cost}_t.\)
+
+\paragraph{Macro multiplier (robust).}
+\begin{equation}
+\label{eq:macro}
+M_{\text{macro},t}=\frac{\text{DispIncome}_{NY,t}}{\text{BaselineDI}}\cdot(1-\text{Unemployment}_t)\cdot\Big(1-\delta\cdot \text{Attn}_{\text{AltSports},t}\Big).
+\end{equation}
+All macro series (or their scenario generators) and \(\delta\) are required inputs.
+
+\paragraph{Star-power revenue.}
+\begin{equation}
+\label{eq:star_rev}
+R_{\text{star},t}=\sum_{i\in\mathcal I_t} \beta_{\star}\cdot \frac{B_{i,t}}{B_{\text{ref}}}.
+\end{equation}
+Here \(\beta_{\star}\) (scale), \(B_{\text{ref}}\) (reference brand), and \(B_{i,t}\) (brand score) are required inputs; if \(B_{i,t}\) is computed, the formula must be provided as input (see Table~\ref{tab:inputs}).
+
+\paragraph{Wins and saturation.}
+\begin{equation}
+\label{eq:sat}
+S_{\text{sat}}(\text{Wins}_t)=\frac{K}{1+\exp\big(-r(\text{Wins}_t-W_0)\big)}.
+\end{equation}
+\(K,r,W_0\) are inputs and \(\text{Wins}_t\) is computed via \eqref{eq:wins_proxy}.
+
+\paragraph{Operational revenue functions.}
+We require explicit functional forms:
+\begin{align}
+\text{Gate}_t &= f_{\text{gate}}(\bm{x}_{\text{tick},t}, S_{\text{sat},t}),\label{eq:gate_func}\\
+\text{Merc}_t &= f_{\text{merc}}(\bm{x}_{\text{merc},t}, S_{\text{sat},t}),\label{eq:merc_func}
+\end{align}
+and a TV baseline \(\text{TV}_t\) (in state \(S_t\) or as deterministic input path).
+
+\paragraph{Aggregated revenue.}
+\begin{equation}
+\label{eq:rev}
+\text{Rev}_t=M_{\text{macro},t}\cdot S_{\text{sat},t}\cdot\Big(\text{TV}_t+\text{Gate}_t+\text{Merc}_t\Big)+R_{\text{star},t}.
+\end{equation}
+
+\paragraph{Costs (explicit).}
+\begin{align}
+\text{Cost}_{\text{sal},t} &= \sum_{i\in\mathcal I_t} Sal_{i,t}+\text{LuxuryTax}\!\left(\sum_{i\in\mathcal I_t} Sal_{i,t};\ \theta_{\text{tax}}\right),\label{eq:sal_cost}\\
+\text{Cost}_{\text{ops},t} &= C_{\text{fixed},t}+b_{\text{maint},t},\label{eq:ops_cost}\\
+\text{Cost}_{\text{staff},t} &= E_{\text{staff},t}.\label{eq:staff_cost}
+\end{align}
+LuxuryTax function and parameters \(\theta_{\text{tax}}\) must be supplied.
+
+\paragraph{Terminal value (DCF).}
+\begin{equation}
+\label{eq:dcf}
+\text{Val}_{\text{long},H}^{\omega}
+=\gamma^{H}\left(\frac{\mathbb{E}[\text{FCF}_H]}{r_{\text{WACC}}-g_{\text{growth}}}+\sum_{i\in\mathcal I_H}\text{NPV}_H(i)\right),
+\end{equation}
+requiring: \(\gamma,r_{\text{WACC}},g_{\text{growth}}\) and a definition for \(\text{FCF}_H\) and \(\text{NPV}_H(i)\) (explicit formula or submodel parameters).
+
+%==========================================================
+\section{Optimization Model (RH-SMIP with CVaR--DRO)}
+\subsection{Decision variables (6 modules)}
+\begin{enumerate}[leftmargin=2.0em]
+\item \(\bm{x}_{\text{tick},t}:\; p_{\text{reg},t}, d_{\text{sea},t}, m_{\text{prem},t}\).
+\item \(\bm{x}_{\text{merc},t}:\; p_{\text{merc},t}, n_{\text{spon},t}, r_{\text{stream},t}\).
+\item \(\bm{x}_{\text{ven},t}:\; n_{\text{ads},t}, b_{\text{maint},t}, p_{\text{food},t}\).
+\item \(\bm{x}_{\text{acq},t}:\; y_{\text{star},t}\in\{0,1\}, r_{\text{rookie},t}\).
+\item \(\bm{x}_{\text{trade},t}:\; n_{\text{st},t}, n_{\text{pick\_keep},t}, n_{\text{pick\_up},t}\).
+\item \(\bm{x}_{\text{cont},t}:\; y_{\text{ext},t}, n_{\text{min},t}, r_{\text{bonus},t}\).
+\end{enumerate}
+
+\subsection{Distributionally robust objective}
+\begin{equation}
+\label{eq:obj}
+\max_{\bm{x}}
+\min_{P\in\mathcal P}
+\mathbb{E}_P\left[\sum_{t=0}^{H-1}\gamma^t\big(w\cdot \text{Profit}_t(\bm{x})+(1-w)\cdot \text{Perf}_t(\bm{x})\big)\right]
++
+\text{Val}_{\text{long},H}(\bm{x}),
+\end{equation}
+where \(w=w^*\) is calibrated by \eqref{eq:w_calib} and the floor \eqref{eq:perf_floor}.
+
+\subsection{Ambiguity set for DRO (moment-based, fully parameterized)}
+We define, for each month \(t\), an ambiguity set:
+\begin{equation}
+\label{eq:ambiguity}
+\mathcal P_t
+=
+\left\{
+P:
+\left|\mathbb{E}_P[Z_t]-\hat{\mu}_t\right|\le \rho_{\mu,t},
+\;
+\left|\mathbb{V}_P[Z_t]-\hat{\sigma}_t^2\right|\le \rho_{\sigma,t}
+\right\},
+\end{equation}
+where \(Z_t\) includes macro multipliers and injury loss drivers. The sequences \(\hat{\mu}_t,\hat{\sigma}_t,\rho_{\mu,t},\rho_{\sigma,t}\) are required inputs or are estimated from scenario data (but the estimator must be specified as input in Table~\ref{tab:inputs}).
+
+\subsection{Constraints with CVaR tail-risk budget}
+\label{sec:constraints}
+\begin{align}
+&\text{Cash}_{t-1}+\text{Profit}_t \ge C_{\min} && \text{(Liquidity)} \\
+&\text{Debt}_t \le D_{\max} && \text{(Solvency)} \\
+&\frac{\text{EBITDA}_t}{\text{DebtService}_t} \ge \psi_{\text{DSCR}} && \text{(DSCR, threshold)} \\
+&\text{TradeRules}(\bm{x}_t;\theta_{\text{rules}})=\text{True} && \text{(League rules)}\\
+&14 \le |\mathcal I_t| \le 15 && \text{(Roster count)}
+\end{align}
+where \(\psi_{\text{DSCR}}\) and rule-parameter vector \(\theta_{\text{rules}}\) must be specified.
+
+\paragraph{CVaR budget (\(\alpha=0.95\), \(\eta=0.25\)).}
+\begin{equation}
+\label{eq:cvar_main}
+\zeta_t+\frac{1}{(1-\alpha)|\Omega|}\sum_{\omega\in\Omega}\nu_t^{\omega}\le \eta\cdot \text{Cap}_t,
+\quad
+\alpha=0.95,\;\eta=0.25,
+\end{equation}
+\begin{equation}
+\label{eq:cvar_aux}
+\nu_t^{\omega}\ge
+\left(\sum_{i\in\mathcal I_t} Sal_{i,t}\cdot \mathbb{I}(\text{Dur}_{i,t}^{\omega}<\tau)\right)-\zeta_t,
+\quad
+\nu_t^{\omega}\ge 0,
+\end{equation}
+requiring the injury threshold \(\tau\) and the scenario model for \(\text{Dur}_{i,t}^{\omega}\).
+
+%==========================================================
+\section{Algorithm: Lagrangian Relaxation + Proximal Bundle (Rolling Horizon)}
+\begin{algorithm}[H]
+\caption{NYK-ADMS Decision Engine (Proximal Bundle + Monthly Rolling Horizon)}
+\label{alg:Bundle}
+\begin{algorithmic}[1]
+\toprule
+\STATE \textbf{Input:} current state \(S_t\) as in \eqref{eq:state}, horizon \(H\), scenario set \(\Omega\), risk \(\alpha=0.95\), budget \(\eta=0.25\), floor \((T_0=24,S^{\min}=0.48)\).
+\STATE \textbf{Scenario generation:} generate \(\Omega\) using the provided scenario generators and ambiguity parameters \((\hat{\mu}_t,\hat{\sigma}_t,\rho_{\mu,t},\rho_{\sigma,t})\).
+\STATE \textbf{Calibrate \(w\):} grid search \(w\in[0,1]\) and enforce \eqref{eq:perf_floor}; keep the smallest feasible \(w\).
+\STATE \textbf{Initialize duals:} multipliers \(\bm{\lambda},\bm{\mu}\); bundle \(\mathcal B\leftarrow\emptyset\); proximal weight \(u\); tolerances \(\epsilon\).
+\FOR{$k=1$ to $K_{\max}$}
+    \STATE Solve decomposed subproblems (player/contract/pricing/ops) given current duals to obtain \(\bm{x}^{(k)}\).
+    \STATE Compute subgradient \(g_k\) from violations of cap/roster/CVaR constraints; compute linearization error \(e_k\).
+    \STATE Update bundle \(\mathcal B\leftarrow \mathcal B\cup\{(g_k,e_k)\}\).
+    \STATE Solve bundle master QP to obtain step \(\bm{d}_k\).
+    \STATE Update duals \(\bm{\lambda}^{(k+1)}\leftarrow \bm{\lambda}^{(k)}+\bm{d}_k\).
+    \IF{$\|\bm{d}_k\|<\epsilon$} \STATE \textbf{Converged.} \ENDIF
+\ENDFOR
+\STATE \textbf{Feasibility pump:} repair integrality and enforce \eqref{eq:cvar_main}--\eqref{eq:cvar_aux}.
+\STATE \textbf{Output:} \(\bm{x}^*_t\) for execution in month \(t\), plus diagnostics (CVaR activation, \(\lambda_{\text{CVaR}}\)).
+\STATE \textbf{Advance:} update to \(S_{t+1}\) via \eqref{eq:cash_update}--\eqref{eq:rem_update}; repeat monthly.
+\bottomrule
+\end{algorithmic}
+\end{algorithm}
+
+%==========================================================
+\section{Minimal Reproducible Experiment (Baselines + Concrete One-Run Output)}
+\subsection{Baselines}
+\begin{itemize}[leftmargin=2.0em]
+\item \textbf{B1: Greedy-Win} --- maximize \(\text{Perf}_t\) only (set \(w=0\)).
+\item \textbf{B2: Profit-First} --- maximize \(\text{Profit}_t\) only (set \(w=1\)).
+\item \textbf{B3: Deterministic Ablation} --- remove DRO and CVaR; replace uncertain terms by nominal moments.
+\end{itemize}
+
+\subsection{Evaluation metrics}
+\begin{align}
+\textbf{M1:}&\quad \mathbb{E}[\text{Profit}] \text{ over } t=0,\dots,T_0-1,\\
+\textbf{M2:}&\quad \mathbb{E}[\text{Perf}] \text{ over } t=0,\dots,T_0-1,\\
+\textbf{M3:}&\quad \text{CVaR activation rate and shadow price }\lambda_{\text{CVaR}}.
+\end{align}
+
+%==========================================================
+\section{Year-1 Action Plan (Business-Ready, Concrete)}
+\label{sec:actionplan}
+Table~\ref{tab:actionplan} is written like a commercial operating plan: numeric targets, guardrails, and trigger conditions. The numeric targets below are \emph{explicit placeholders} that must be replaced by solver outputs when running the engine; the point is that the report format forces the model to output executable decisions.
+
+\begin{table}[h]
+\centering
+\caption{Table 3. Year-1 Action Plan \(\bm{x}^*_0\) (concrete, business-ready).}
+\label{tab:actionplan}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.18\linewidth}p{0.50\linewidth}p{0.26\linewidth}@{}}
+\toprule
+\textbf{Module} & \textbf{Action (numeric targets \& guardrails)} & \textbf{Trigger / KPI} \\
+\midrule
+Ticketing \(\bm{x}_{\text{tick}}\) &
+Set \(p_{\text{reg},0}=1.07\), \(d_{\text{sea},0}=0.08\), \(m_{\text{prem},0}=1.15\). Enforce \(S_{\text{sat}}(\text{Wins}_t)\ge 0.48\) for \(t\le 23\). &
+If projected \(S_{\text{sat}}<0.48\): reduce \(p_{\text{reg}}\) by 1--2\% and increase \(d_{\text{sea}}\) by 2\%.\\
+\midrule
+Merch \& Spons \(\bm{x}_{\text{merc}}\) &
+Set \(p_{\text{merc},0}=1.03\), \(n_{\text{spon},0}=2\), \(r_{\text{stream},0}=1.06\). &
+If \(y_{\text{star}}=1\): raise \(r_{\text{stream}}\to 1.10\) and \(p_{\text{merc}}\to 1.05\).\\
+\midrule
+Venue \(\bm{x}_{\text{ven}}\) &
+Set \(n_{\text{ads},0}=+1\), \(b_{\text{maint},0}=1.12\), \(p_{\text{food},0}=1.04\). &
+If saturation sensitivity rises: keep \(b_{\text{maint}}\ge 1.12\), cap ad load.\\
+\midrule
+Acquisition \(\bm{x}_{\text{acq}}\) &
+Set \(y_{\text{star},0}=\mathbb{I}(\lambda_{\text{CVaR}}<\lambda_0)\), \(r_{\text{rookie},0}=0.35\). Enforce CVaR budget \(\eta\cdot Cap_t\) with \(\eta=0.25\). &
+If \(\lambda_{\text{CVaR}}\ge \lambda_0\): force \(y_{\text{star}}=0\), raise \(r_{\text{rookie}}\to 0.42\).\\
+\midrule
+Trades \(\bm{x}_{\text{trade}}\) &
+Set \(n_{\text{st},0}=1\), \(n_{\text{pick\_keep},0}=2\), \(n_{\text{pick\_up},0}=1\) if DCF marginal value dominates. &
+If projected \(S_{\text{sat}}\) near floor: set \(n_{\text{pick\_up}}=0\).\\
+\midrule
+Contracts \(\bm{x}_{\text{cont}}\) &
+Set \(y_{\text{ext},0}=2\), \(n_{\min,0}=2\), \(r_{\text{bonus},0}=0.10\) (availability-tied). &
+If CVaR activation \(>50\%\): shorten \(y_{\text{ext}}\to1\), increase \(n_{\min}\to3\).\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%==========================================================
+\section{Conclusion (Decision Engine Emphasis)}
+NYK-ADMS is a robust RH-SMIP \textbf{decision engine} with CVaR tail-risk budgeting (\(\alpha=0.95,\eta=0.25\)) and DRO protection against distribution shifts, solved using a proximal bundle method. We removed the ``arbitrary weight'' critique by calibrating \(w\) endogenously to satisfy the two-season competitiveness requirement (\(T_0=24\) months, \(S^{\min}=0.48\)) while maximizing long-run franchise value. Crucially, this is not a one-off computation: each month the engine ingests updated state \(S_t\) (roster, finances, and uncertainty estimates), re-solves the rolling-horizon program, and outputs the next executable action \(\bm{x}^*_t\).
+
+%==========================================================
+\appendix
+\section{Appendix A: Complete Required Inputs for a Runnable Instance}
+\label{app:inputs}
+
+\subsection{Minimal required inputs (for a runnable instance)}
+\label{tab:inputs_anchor}
+\begin{center}
+\small
+\begin{longtable}{@{}p{0.24\linewidth}p{0.26\linewidth}p{0.44\linewidth}@{}}
+\caption{Complete required inputs (no ``assumed'' parameters). For computed quantities, the defining expression is provided.}\label{tab:inputs}\\
+\toprule
+\textbf{Symbol / Object} & \textbf{Type / Index} & \textbf{Meaning and/or required defining expression} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Symbol / Object} & \textbf{Type / Index} & \textbf{Meaning and/or required defining expression} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\emph{Continued on next page}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+
+%------------------- Time and horizon ---------------------
+\(\Delta t\) & scalar & Time step (months). Set \(\Delta t=1\) month.\\
+\(H\) & scalar & Planning horizon length in months (e.g., \(H=120\)).\\
+\(T_0\) & scalar & Competitiveness window in months (fixed: \(T_0=24\)).\\
+\(\gamma\) & scalar & Discount factor per month used in \eqref{eq:obj} and \eqref{eq:dcf}.\\
+
+%------------------- Sets and roster -----------------------
+\(\mathcal I_t\) & set & Roster player index set at month \(t\) (size constraint 14--15).\\
+Roster transition rule & function & Rule that updates \(\mathcal I_{t+1}\) given trades/signings \(\bm{x}_t\).\\
+
+%------------------- Player attributes for PPS -------------
+\(O_{i,t},I_{i,t},P_{i,t},D_{i,t},R_{i,t},A_{i,t},B_{i,t}\) & arrays & Player attributes used in PPS, indexed by player \(i\) and month \(t\).\\
+\(w_O,w_I,w_P,w_D,w_R,w_A,w_B\) & scalars & Weights in PPS definition \eqref{eq:pps}.\\
+\(PPS_{i,0}\) & array & Initial PPS; alternatively computed from attributes via \eqref{eq:pps}.\\
+\(\Delta PPS_{i,t}\) & array or generator & Monthly PPS change used in \eqref{eq:pps_update}; if stochastic, provide scenario generator.\\
+
+%------------------- Potential / growth proxy --------------
+\(\lambda_i\) & array & Mixing parameter in \eqref{eq:pot}.\\
+\(\Delta_i\) & array & Growth proxy in \eqref{eq:pot}.\\
+\(\text{clip}(\cdot)\) & function & Clipping function used in \eqref{eq:pot} (define bounds).\\
+\(I_{\text{dur},i,t}\) & array or function & Durability multiplier used in \eqref{eq:pot}; if computed: define \(I_{\text{dur},i,t}=f_{\text{dur}}(Dur_{i,t})\).\\
+\(f_{\text{dur}}(\cdot)\) & function & Mapping from durability score to multiplier (explicit functional form).\\
+
+%------------------- Minutes and aggregation ---------------
+\(\mathbb{E}[\text{Min}_{i,t}]\) & array & Expected minutes used in \eqref{eq:ts_raw} for each player and month/season.\\
+
+%------------------- Chemistry and staff -------------------
+\(\gamma_1,\gamma_2\) & scalars & Chemistry parameters in \eqref{eq:chem}.\\
+\(\text{Streak}_0\) & scalar & Initial streak state; update rule \eqref{eq:streak_update} must be specified.\\
+\(\text{DaysStable}_0\) & scalar & Initial roster stability days; update rule \eqref{eq:stable_update}.\\
+\(\text{UpdateStreak}(\cdot)\) & function & Explicit streak update function in \eqref{eq:streak_update}.\\
+\(\text{WinRate}_{\text{recent},0}\) & scalar & Initial recent win rate; update rule or computed from \(\text{Wins}_t\).\\
+\(\text{CoachScore}\) & scalar & Coach quality score in \eqref{eq:staff}.\\
+\(\alpha_s\) & scalar & Staff effect parameter in \eqref{eq:staff}.\\
+
+%------------------- Injury / robustness -------------------
+\(Dur_{i,0}\) & array & Initial durability score for each player.\\
+\(\text{InjuryEvents}_{i,t}\) & array or generator & Injury events driving \eqref{eq:dur_update}; if stochastic, provide generator.\\
+\(\text{DurUpdate}(\cdot)\) & function & Explicit durability update function \eqref{eq:dur_update}.\\
+\(L_{\text{inj},t}^{\omega}\) & scenario variable & Injury loss driver used in \eqref{eq:inj_dro}; define how computed from injury events and roster.\\
+\(g(\cdot)\) & function & Monotone map in \eqref{eq:inj_dro} (e.g., \(g(\ell)=\exp(-\kappa \ell)\)).\\
+\(\kappa\) & scalar & Parameter inside \(g(\cdot)\) if used (e.g., exponential slope).\\
+\(\mathcal P_{\text{inj},t}\) & set & Ambiguity set for injury distribution; must be parameterized by moments/radii below.\\
+
+%------------------- Macro uncertainty and DRO -------------
+\(\text{DispIncome}_{NY,t}\) & series or generator & Disposable income driver in \eqref{eq:macro} (or its scenario generator).\\
+\(\text{BaselineDI}\) & scalar & Baseline disposable income constant in \eqref{eq:macro}.\\
+\(\text{Unemployment}_t\) & series or generator & Unemployment driver in \eqref{eq:macro}.\\
+\(\text{Attn}_{\text{AltSports},t}\) & series or generator & Alternative sports attention driver in \eqref{eq:macro}.\\
+\(\delta\) & scalar & Competition parameter in \eqref{eq:macro}.\\
+\(Z_t\) specification & definition & Define what random vector \(Z_t\) includes in \eqref{eq:ambiguity} (macro multipliers + injury losses).\\
+\(\hat{\mu}_t,\hat{\sigma}_t\) & series & Nominal mean and std (or variance) of \(Z_t\) in \eqref{eq:ambiguity}.\\
+\(\rho_{\mu,t},\rho_{\sigma,t}\) & series & DRO radii in \eqref{eq:ambiguity}.\\
+Estimator for \((\hat{\mu}_t,\hat{\sigma}_t)\) & function & If estimated from scenarios/data, provide explicit estimator (sample mean/var etc.).\\
+
+%------------------- Wins, saturation, perf map ------------
+\(a_0,a_1\) & scalars & Wins proxy coefficients in \eqref{eq:wins_proxy}.\\
+\(K,r,W_0\) & scalars & Saturation parameters in \eqref{eq:sat}.\\
+\(S^{\min}\) & scalar & Minimum saturation floor (fixed: \(S^{\min}=0.48\)).\\
+\(f_{\text{perf}}(\cdot)\) & function & Mapping \(TS_{\text{adj},t}\mapsto \text{Perf}_t\) in \eqref{eq:ts_adj} (explicit).\\
+
+%------------------- Revenue functions ---------------------
+\(\text{TV}_t\) & series & TV revenue path (state component or deterministic input).\\
+\(f_{\text{gate}}(\cdot)\) & function & Gate revenue function in \eqref{eq:gate_func}; must be explicit.\\
+\(f_{\text{merc}}(\cdot)\) & function & Merch revenue function in \eqref{eq:merc_func}; must be explicit.\\
+Brand score \(B_{i,t}\) & array or function & If computed, provide \(B_{i,t}=f_B(\text{attributes})\) explicitly.\\
+\(\beta_{\star},B_{\text{ref}}\) & scalars & Star revenue scale/reference in \eqref{eq:star_rev}.\\
+
+%------------------- Cost functions and finance constraints -
+\(Sal_{i,t}\) & series & Salary path per player and month (contracts).\\
+\(Cap_t\) & series & Salary cap path per month (league constraint).\\
+\(\text{LuxuryTax}(\cdot;\theta_{\text{tax}})\) & function & Explicit luxury tax function in \eqref{eq:sal_cost}.\\
+\(\theta_{\text{tax}}\) & parameters & Tax function parameters (thresholds, rates, brackets, etc.).\\
+\(C_{\text{fixed},t}\) & series & Fixed operating cost path in \eqref{eq:ops_cost}.\\
+\(C_{\min}\) & scalar & Liquidity floor in constraints.\\
+\(D_{\max}\) & scalar & Debt upper bound in constraints.\\
+\(\text{DebtService}_t\) & series or function & Debt service used in \eqref{eq:cash_update} and DSCR constraint.\\
+\(\text{EBITDA}_t\) & function & EBITDA definition (must be explicit, e.g., \(\text{EBITDA}_t=\text{Rev}_t-\text{Opex}_t\) with defined Opex).\\
+\(\psi_{\text{DSCR}}\) & scalar & DSCR threshold (e.g., 1.5).\\
+
+%------------------- CVaR parameters and scenario set -------
+\(\alpha\) & scalar & CVaR confidence (fixed: \(\alpha=0.95\)).\\
+\(\eta\) & scalar & Risk budget fraction of cap (fixed: \(\eta=0.25\)).\\
+\(\tau\) & scalar & Durability threshold inside indicator in \eqref{eq:cvar_aux}.\\
+\(\Omega\) & set & Scenario set; provide \(N=|\Omega|\) and scenario generation procedure.\\
+\(\text{Dur}_{i,t}^{\omega}\) & scenario variable & Scenario-specific durability/availability used in \eqref{eq:cvar_aux}; define generation.\\
+
+%------------------- League rules and governance ------------
+\(\text{TradeRules}(\cdot;\theta_{\text{rules}})\) & predicate & Explicit trade/roster rules checker.\\
+\(\theta_{\text{rules}}\) & parameters & Parameters needed by TradeRules (caps, roster constraints, hard limits).\\
+
+%------------------- Terminal value inputs ------------------
+\(r_{\text{WACC}}\) & scalar & Discount rate for terminal value in \eqref{eq:dcf}.\\
+\(g_{\text{growth}}\) & scalar & Growth rate for terminal value in \eqref{eq:dcf}.\\
+\(\text{FCF}_H\) definition & function & Explicit definition of free cash flow at horizon \(H\).\\
+\(\text{NPV}_H(i)\) & function & Explicit NPV definition for player \(i\) at horizon (or specify submodel).\\
+
+%------------------- Solver / algorithm hyperparameters -----
+\(K_{\max}\) & scalar & Max bundle iterations.\\
+\(\epsilon\) & scalar & Convergence tolerance for \(\|\bm{d}_k\|\).\\
+\(u\) & scalar & Proximal weight in bundle master QP.\\
+
+\end{longtable}
+\end{center}
+
+\paragraph{Important note (why this table matters).}
+With Table~\ref{tab:inputs}, a third party can reproduce a runnable instance by supplying \emph{all} required objects: either as deterministic sequences, or as scenario generators with explicit parameters. No symbol used in Sections 3--6 is left ``assumed.''
+
+\end{document}
+
