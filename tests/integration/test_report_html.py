@@ -10,8 +10,8 @@ import json
 def test_html_report_exists_after_acquisition_run(tmp_path):
     """测试运行获取策略后 HTML 报告是否生成"""
     # 此测试需要先运行 run_acquisition.py --demo
-    # 验证 reports/acquisition_strategy.html 是否存在
-    report_path = Path("reports/acquisition_strategy.html")
+    # 验证 outputs/reports/acquisition_strategy.html 是否存在
+    report_path = Path("outputs/reports/acquisition_strategy.html")
     assert report_path.exists(), "HTML 报告未生成"
     
     # 验证文件不为空
@@ -20,7 +20,7 @@ def test_html_report_exists_after_acquisition_run(tmp_path):
 
 def test_html_report_contains_expected_sections():
     """测试 HTML 报告包含预期的版块"""
-    report_path = Path("reports/acquisition_strategy.html")
+    report_path = Path("outputs/reports/acquisition_strategy.html")
     
     if not report_path.exists():
         pytest.skip("HTML 报告不存在，跳过验证")
@@ -42,7 +42,7 @@ def test_html_report_contains_expected_sections():
 
 def test_html_report_has_valid_structure():
     """测试 HTML 报告具有有效的 HTML 结构"""
-    report_path = Path("reports/acquisition_strategy.html")
+    report_path = Path("outputs/reports/acquisition_strategy.html")
     
     if not report_path.exists():
         pytest.skip("HTML 报告不存在，跳过验证")
@@ -58,7 +58,7 @@ def test_html_report_has_valid_structure():
 
 def test_html_report_tables_have_data():
     """测试 HTML 报告中的表格包含数据"""
-    report_path = Path("reports/acquisition_strategy.html")
+    report_path = Path("outputs/reports/acquisition_strategy.html")
     
     if not report_path.exists():
         pytest.skip("HTML 报告不存在，跳过验证")
@@ -73,8 +73,8 @@ def test_html_report_tables_have_data():
 
 def test_html_report_matches_json_data():
     """测试 HTML 报告内容与 JSON 输出一致"""
-    report_path = Path("reports/acquisition_strategy.html")
-    json_path = Path("reports/acquisition_strategy.json")
+    report_path = Path("outputs/reports/acquisition_strategy.html")
+    json_path = Path("outputs/reports/acquisition_strategy.json")
     
     if not report_path.exists() or not json_path.exists():
         pytest.skip("报告文件不存在，跳过验证")
@@ -95,7 +95,7 @@ def test_html_report_matches_json_data():
 
 def test_html_report_styling_present():
     """测试 HTML 报告包含样式"""
-    report_path = Path("reports/acquisition_strategy.html")
+    report_path = Path("outputs/reports/acquisition_strategy.html")
     
     if not report_path.exists():
         pytest.skip("HTML 报告不存在，跳过验证")

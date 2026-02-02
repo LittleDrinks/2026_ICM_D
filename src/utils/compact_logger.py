@@ -222,7 +222,7 @@ class CompactLogger:
 
 def test_compact_logger():
     """测试紧凑日志器"""
-    logger = CompactLogger("logs/compact_test.log")
+    logger = CompactLogger("outputs/logs/compact_test.log")
     
     logger.month_separator(1, 12)
     
@@ -329,7 +329,7 @@ def test_compact_logger():
     })
     
     logger.close()
-    print("测试完成，查看 logs/compact_test.log")
+    print("测试完成，查看 outputs/logs/compact_test.log")
 
 
 if __name__ == "__main__":

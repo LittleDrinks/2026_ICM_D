@@ -116,8 +116,8 @@ python run_acquisition.py --demo --verbose
 ```
 
 **输出文件**:
-- `reports/acquisition_strategy.json` - 决策变量与影响数据
-- `reports/acquisition_strategy.html` - 可视化报告（包含表格与图表）
+- `outputs/reports/acquisition_strategy.json` - 决策变量与影响数据
+- `outputs/reports/acquisition_strategy.html` - 可视化报告（包含表格与图表）
 
 **Mock 数据说明**: demo 数据位于 `data/demo/`，字段格式已对齐真实数据要求（T027-T028）。详见 [data/demo/README.md](data/demo/README.md)。
 

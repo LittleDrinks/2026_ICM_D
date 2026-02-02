@@ -8,7 +8,7 @@
     python run_acquisition.py --data data/real
 
 输出:
-    - reports/acquisition_strategy.json
+    - outputs/reports/acquisition_strategy.json
 """
 
 import argparse
@@ -58,8 +58,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         type=str,
-        default="reports",
-        help="输出目录路径 (默认: reports)",
+        default="outputs/reports",
+        help="输出目录路径 (默认: outputs/reports)",
     )
     
     parser.add_argument(

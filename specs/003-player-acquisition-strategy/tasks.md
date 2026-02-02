@@ -36,7 +36,7 @@ description: "球员获取策略任务清单"
 
 **目标**：运行决策引擎，输出包含决策变量与影响的 JSON 结果
 
-**独立测试**：运行 python run_acquisition.py --demo，输出 reports/acquisition_strategy.json
+**独立测试**：运行 python run_acquisition.py --demo，输出 outputs/reports/acquisition_strategy.json
 
 ### 用户故事 1 的测试
 
@@ -68,7 +68,7 @@ description: "球员获取策略任务清单"
 
 **目标**：生成静态 HTML 报告，展示决策摘要与关键影响
 
-**独立测试**：打开 reports/acquisition_strategy.html，页面正确渲染各版块
+**独立测试**：打开 outputs/reports/acquisition_strategy.html，页面正确渲染各版块
 
 ### 用户故事 2 的测试
 

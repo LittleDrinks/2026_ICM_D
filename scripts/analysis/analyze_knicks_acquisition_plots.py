@@ -211,9 +211,19 @@ def build_states_from_sim(cfg, scnext_csv: Path) -> Tuple[Dict[str, object], obj
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate charts for Knicks acquisition strategy rationality.")
-    ap.add_argument("--results_csv", type=str, default="knicks_acquisition_results.csv", help="Path to simulation results CSV.")
+    ap.add_argument(
+        "--results_csv",
+        type=str,
+        default="outputs/reports/knicks_acquisition_results.csv",
+        help="Path to simulation results CSV.",
+    )
     ap.add_argument("--scnext_csv", type=str, default="scnext300boys.csv", help="Path to SCNext300 CSV.")
-    ap.add_argument("--out_dir", type=str, default="plots/acquisition", help="Output directory for figures.")
+    ap.add_argument(
+        "--out_dir",
+        type=str,
+        default="outputs/plots/acquisition",
+        help="Output directory for figures.",
+    )
     ap.add_argument("--w", type=float, default=None, help="Override w for engine evaluation (optional).")
     args = ap.parse_args()
 

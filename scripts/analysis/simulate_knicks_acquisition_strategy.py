@@ -430,7 +430,12 @@ def main() -> int:
     parser.add_argument("--months", type=int, default=1, help="Months horizon for quick valuation (default: 1).")
     parser.add_argument("--fast", action="store_true", help="Fast mode: fewer scenarios and w points.")
     parser.add_argument("--scnext_csv", type=str, default="scnext300boys.csv", help="Path to SCNext300 CSV.")
-    parser.add_argument("--out", type=str, default="knicks_acquisition_results.csv", help="Output CSV path.")
+    parser.add_argument(
+        "--out",
+        type=str,
+        default="outputs/reports/knicks_acquisition_results.csv",
+        help="Output CSV path.",
+    )
     args = parser.parse_args()
 
     # Config (reuse run_engine.py config to stay consistent with the model)
@@ -567,6 +572,7 @@ def main() -> int:
     df_out["delta_cvar_profit_m"] = df_out["cvar_profit_m"] - float(baseline_result.cvar_profit)
 
     out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     df_out.to_csv(out_path, index=False, encoding="utf-8-sig")
 
     print("=" * 80)

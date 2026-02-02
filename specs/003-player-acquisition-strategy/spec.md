@@ -42,7 +42,7 @@ ICM D 问题第一小问要求：
 
 **Why this priority**: HTML 报告是验收指标的核心交付物
 
-**Independent Test**: 打开 `reports/acquisition_strategy.html`，页面正确渲染所有决策数据
+**Independent Test**: 打开 `outputs/reports/acquisition_strategy.html`，页面正确渲染所有决策数据
 
 **Acceptance Scenarios**:
 

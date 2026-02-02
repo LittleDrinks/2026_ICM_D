@@ -481,7 +481,7 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     # 紧凑日志器（如果启用）
     compact_logger = None
     if compact:
-        log_file = f"logs/compact_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+        log_file = f"outputs/logs/compact_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
         compact_logger = CompactLogger(log_file)
         print(f"[INFO] 紧凑模式已启用，日志输出到: {log_file}")
     

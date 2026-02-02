@@ -15,8 +15,8 @@ python run_acquisition.py --demo
 
 ## 3. 输出
 
-- 决策 JSON: `reports/acquisition_strategy.json`
-- HTML 报告: `reports/acquisition_strategy.html`
+- 决策 JSON: `outputs/reports/acquisition_strategy.json`
+- HTML 报告: `outputs/reports/acquisition_strategy.html`
 
 ## 4. 真实数据替换
 

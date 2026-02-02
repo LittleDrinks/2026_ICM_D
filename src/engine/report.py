@@ -353,4 +353,4 @@ if __name__ == "__main__":
         objective_value=123.456,
     )
     
-    render_html_report(test_report, Path("reports/test_report.html"))
+    render_html_report(test_report, Path("outputs/reports/test_report.html"))
