@@ -142,6 +142,7 @@ def solve_with_injury(
     base_state,
     player_id: str,
     severity: str,
+    logger=None,
     verbose: bool = True,
 ) -> Dict[str, Any]:
     """
@@ -179,7 +180,13 @@ def solve_with_injury(
     
     player = base_state.roster[player_id]
     
+    if logger:
+        logger.info(f"开始求解: {player.name} {severity}伤病场景 (δ={scenario.delta})")
+    
     # ===== Step 1: 求解 Baseline =====
+    if logger:
+        logger.info("[Step 1/4] 求解 Baseline 状态...")
+    
     baseline_state = base_state.copy()
     baseline_state.t = 0
     
@@ -187,16 +194,42 @@ def solve_with_injury(
     baseline_result = engine.solve(baseline_state)
     baseline_time = time.time() - start_time
     
+    if logger:
+        logger.info(f"[Step 1/4] ✓ Baseline 求解完成 ({baseline_time:.2f}s)")
+        logger.info(f"  - E[Profit]: ${baseline_result.expected_profit:.2f}M")
+        logger.info(f"  - CVaR: ${baseline_result.cvar_profit:.2f}M")
+        logger.info(f"  - 目标值: {baseline_result.objective_value:.4f}")
     # ===== Step 2: 创建 Injured State =====
+    if logger:
+        logger.info("[Step 2/4] 创建伤病状态...")
+    
     injured_state = apply_injury_to_state(base_state, player_id, scenario)
     injured_state.t = 0
     
+    if logger:
+        logger.info(f"[Step 2/4] ✓ 伤病状态创建完成")
+        logger.info(f"  - PPS 效能: {scenario.phi_PPS:.1f}% (原 100%)")
+        logger.info(f"  - 潜力: φ_Pot = {scenario.phi_Pot:.1f}%")
+        logger.info(f"  - 恢复周期: {scenario.recovery_months} 个月")
+    
     # ===== Step 3: 求解 Injured State =====
+    if logger:
+        logger.info("[Step 3/4] 求解 Injured 状态...")
+    
     start_time = time.time()
     injured_result = engine.solve(injured_state)
     injured_time = time.time() - start_time
     
+    if logger:
+        logger.info(f"[Step 3/4] ✓ Injured 求解完成 ({injured_time:.2f}s)")
+        logger.info(f"  - E[Profit]: ${injured_result.expected_profit:.2f}M")
+        logger.info(f"  - CVaR: ${injured_result.cvar_profit:.2f}M")
+        logger.info(f"  - 目标值: {injured_result.objective_value:.4f}")
+    
     # ===== Step 4: 计算决策变化 Δx* =====
+    if logger:
+        logger.info("[Step 4/4] 计算决策变化 Δx*...")
+    
     base_d = baseline_result.decision
     inj_d = injured_result.decision
     
@@ -221,6 +254,16 @@ def solve_with_injury(
         'y_ext': inj_d.contract.y_ext - base_d.contract.y_ext,
         'n_min': inj_d.contract.n_min - base_d.contract.n_min,
     }
+    
+    if logger:
+        logger.info("[Step 4/4] ✓ 决策变化计算完成")
+        # 统计显著变化
+        significant_changes = [(k, v) for k, v in delta_decision.items() if abs(v) > 0.001]
+        if significant_changes:
+            logger.info(f"  - 发现 {len(significant_changes)} 项显著变化:")
+            for var, delta in significant_changes[:5]:  # 显示前5项
+                direction = "↑" if delta > 0 else "↓"
+                logger.info(f"    {var}: {direction} {abs(delta):.3f}")
     
     # 计算性能指标变化
     from src.models.performance import compute_ts_raw, wins_from_strength
@@ -318,14 +361,17 @@ def analyze_all_scenarios_with_optimizer(
     engine,
     base_state,
     player_id: str,
+    logger=None,
     verbose: bool = True,
 ) -> Dict[str, Any]:
     """分析所有三种伤病场景 (每个场景都调用优化器)"""
     results = {}
     
     for severity in ['light', 'moderate', 'severe']:
+        if logger:
+            logger.section(f"分析 {severity} 伤病场景")
         results[severity] = solve_with_injury(
-            engine, base_state, player_id, severity, verbose
+            engine, base_state, player_id, severity, logger=logger, verbose=False
         )
     
     return results
@@ -773,12 +819,14 @@ def main():
     logger.section("伤病分析开始")
     logger.info(f"球员: {player.name} ({player_id})")
     logger.info(f"场景: {n_scenarios_text}")
+    logger.info(f"优化配置: n_scenarios={config.n_scenarios}, w_grid_step={config.w_grid_step}")
     
     # 执行分析
     if args.all or args.report:
-        logger.info("分析所有场景 (light/moderate/severe)")
+        logger.info("分析所有三种伤病场景 (light/moderate/severe)")
         results = analyze_all_scenarios_with_optimizer(
             engine, initial_state, player_id, 
+            logger=logger,
             verbose=False
         )
         
@@ -793,16 +841,20 @@ def main():
         
         # 生成报告
         if args.report:
+            logger.info("生成完整报告...")
             report = generate_optimizer_report(results, player_info, config)
             save_results(results, report, player_id, config)
             
             if config.generate_plots:
+                logger.info("生成图表...")
                 generate_plots(results, player_info, config)
+                logger.info("✓ 图表已保存")
     else:
         # 单一场景分析
         logger.info(f"分析单一场景: {args.severity}")
         result = solve_with_injury(
             engine, initial_state, player_id, args.severity, 
+            logger=logger,
             verbose=False
         )
         
@@ -814,8 +866,10 @@ def main():
             })
         
         # 保存结果
+        logger.info("保存结果...")
         results = {args.severity: result}
         save_results(results, "", player_id, config)
+        logger.info("✓ 结果已保存")
     
     # 控制台输出: 完成
     print(f"[完成] 伤病分析")

@@ -173,6 +173,12 @@ class MarketState:
         fan_satisfaction: 球迷满意度 [0, 1]
         market_saturation: 市场饱和度 s_sat [0, 1]
         brand_value: 品牌价值 ($M)
+        
+        # 宏观经济数据 (Eq.20 M_macro)
+        disp_income: 纽约地区可支配收入 ($/年)
+        baseline_di: 基准可支配收入 ($/年)
+        unemployment: 失业率 [0, 1]
+        alt_sports_attn: 替代体育关注度 [0, 1]
     """
     tv_revenue: float = 100.0        # National TV
     rsn_revenue: float = 50.0        # Local RSN (New in Task 3, default provided)
@@ -181,10 +187,18 @@ class MarketState:
     market_saturation: float = 0.6
     brand_value: float = 3000.0
     
+    # 宏观经济数据 (Eq.20 M_macro) - 来自 macro.csv
+    disp_income: float = 72000.0       # 纽约地区可支配收入 ($/年)
+    baseline_di: float = 70000.0       # 基准可支配收入 ($/年)
+    unemployment: float = 0.04         # 失业率 [0, 1]
+    alt_sports_attn: float = 0.10      # 替代体育关注度 [0, 1]
+    
     def __post_init__(self):
         """验证参数范围"""
         assert 0.0 <= self.fan_satisfaction <= 1.0, f"fan_satisfaction must be in [0, 1], got {self.fan_satisfaction}"
         assert 0.0 <= self.market_saturation <= 1.0, f"market_saturation must be in [0, 1], got {self.market_saturation}"
+        assert 0.0 <= self.unemployment <= 1.0, f"unemployment must be in [0, 1], got {self.unemployment}"
+        assert 0.0 <= self.alt_sports_attn <= 1.0, f"alt_sports_attn must be in [0, 1], got {self.alt_sports_attn}"
 
 
 @dataclass

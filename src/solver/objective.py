@@ -151,7 +151,7 @@ def compute_scenario_profit(
     adjusted_market = state.market.market_saturation * scenario.demand_shock
     
     # 4. 计算利润
-    from src.models.finance import compute_total_revenue, compute_total_cost
+    from src.models.finance import compute_total_revenue, compute_total_cost, compute_macro_multiplier
     
     # 创建调整后的状态
     adjusted_state = state.copy()
@@ -161,14 +161,28 @@ def compute_scenario_profit(
     exp_params = getattr(params, 'expansion_params', None)
     exp_context = getattr(params, 'expansion_context', None)
     
+    # 计算真实的 M_macro (Eq. 20)
+    # M_macro = (DispIncome / BaselineDI) * (1 - Unemployment) * (1 - δ * AltSportsAttn)
+    # 场景冲击：对可支配收入施加随机冲击 (1 + macro_shock)
+    disp_income_shocked = state.market.disp_income * (1 + scenario.macro_shock)
+    delta_alt = getattr(params, 'delta_alt', 0.1)  # 替代体育竞争强度
+    
+    m_macro = compute_macro_multiplier(
+        disp_income_ny=disp_income_shocked,
+        baseline_di=state.market.baseline_di,
+        unemployment=state.market.unemployment,
+        attn_alt_sports=state.market.alt_sports_attn,
+        delta=delta_alt,
+    )
+    
     revenue = compute_total_revenue(
         adjusted_state, 
         decision, 
-        wins, 
+        wins,
+        m_macro=m_macro,  # 传入真实的宏观乘数
         expansion_params=exp_params, 
         expansion_context=exp_context
     )
-    revenue *= (1 + scenario.macro_shock)  # 宏观冲击
     
     cost = compute_total_cost(adjusted_state, decision, exp_params, exp_context)
     

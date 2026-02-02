@@ -49,7 +49,7 @@
           "n_min": 2
         }
       },
-      "solve_time": 7.621250867843628
+      "solve_time": 7.424539804458618
     },
     "injured": {
       "team_strength": 465.21666666666664,
@@ -85,7 +85,7 @@
           "n_min": 2
         }
       },
-      "solve_time": 7.68472146987915
+      "solve_time": 7.394995450973511
     },
     "impact": {
       "team_strength_change": -1.3151847268870402,
@@ -110,6 +110,6 @@
       "n_min": 0
     },
     "optimizer_called": true,
-    "timestamp": "2026-02-02T16:53:23.625708"
+    "timestamp": "2026-02-02T17:14:00.137872"
   }
 }

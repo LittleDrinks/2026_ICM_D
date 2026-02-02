@@ -330,8 +330,13 @@ def create_input_parameters(config: UnifiedConfig, expansion_params: Optional[Ex
     )
 
 
-def create_initial_state(config: UnifiedConfig) -> State:
-    """创建初始状态S_0"""
+def create_initial_state(config: UnifiedConfig, demo_data_path: Optional[str] = None) -> State:
+    """创建初始状态S_0
+    
+    Args:
+        config: 统一配置
+        demo_data_path: demo 数据目录路径（可选），用于加载 macro.csv 等真实数据
+    """
     
     # 加载阵容
     roster = {}
@@ -398,6 +403,34 @@ def create_initial_state(config: UnifiedConfig) -> State:
             roster_list = generate_nyk_roster(seed=config.random_seed)
             roster = {p.player_id: p for p in roster_list}
     
+    # 加载宏观经济数据 (macro.csv)
+    # 默认值
+    disp_income = config.baseline_di  # 使用基准值
+    unemployment = 0.04
+    alt_sports_attn = 0.10
+    tv_revenue_from_macro = None
+    
+    # 尝试从 demo 数据目录加载
+    if demo_data_path:
+        demo_path = Path(demo_data_path)
+    else:
+        demo_path = PROJECT_ROOT / "data" / "demo"
+    
+    macro_csv = demo_path / "macro.csv"
+    if macro_csv.exists():
+        try:
+            macro_df = pd.read_csv(macro_csv)
+            if len(macro_df) > 0:
+                # 使用第一行数据作为初始值（或可按月份选择）
+                row = macro_df.iloc[0]
+                disp_income = float(row.get('disp_income', config.baseline_di))
+                unemployment = float(row.get('unemployment', 0.04))
+                alt_sports_attn = float(row.get('alt_sports_attn', 0.10))
+                tv_revenue_from_macro = float(row.get('tv_revenue_m', 15.0)) * 12  # 年度化
+                print(f"[Config] 已加载宏观数据: disp_income={disp_income}, unemployment={unemployment:.2%}")
+        except Exception as e:
+            print(f"[Config] 加载 macro.csv 失败: {e}, 使用默认值")
+    
     return State(
         t=0,
         roster=roster,
@@ -416,10 +449,15 @@ def create_initial_state(config: UnifiedConfig) -> State:
             apron=config.apron_level,
         ),
         market=MarketState(
-            tv_revenue=100.0,
+            tv_revenue=tv_revenue_from_macro if tv_revenue_from_macro else 100.0,
             fan_satisfaction=config.initial_fan_satisfaction,
             market_saturation=0.6,
             brand_value=config.initial_brand_value,
+            # 宏观经济数据 (Eq.20 M_macro)
+            disp_income=disp_income,
+            baseline_di=config.baseline_di,
+            unemployment=unemployment,
+            alt_sports_attn=alt_sports_attn,
         ),
         uncertainty=UncertaintyEstimates(
             mu_hat=np.zeros(10),
