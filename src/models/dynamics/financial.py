@@ -60,25 +60,3 @@ def update_debt(
     """
     monthly_rate = interest_rate * delta_t_months / 12
     return current_debt * (1 + monthly_rate) + borrowing - repayment
-
-
-# @formula: Policy - Salary Cap Projection
-def update_salary_cap(
-    current_cap: float,
-    growth_rate: float = 0.05,
-    delta_t_months: int = 12,
-) -> float:
-    """
-    工资帽更新（联盟参数）
-    
-    Cap_{t+1} = Cap_t * (1 + growth_rate * delta_t/12)
-    
-    Args:
-        current_cap: 当前工资帽
-        growth_rate: 年增长率
-        delta_t_months: 时间步长（月）
-        
-    Returns:
-        Cap_{t+1}: 下一期工资帽
-    """
-    return current_cap * (1 + growth_rate * delta_t_months / 12)

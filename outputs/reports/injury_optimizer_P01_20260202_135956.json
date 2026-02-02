@@ -1,0 +1,341 @@
+{
+  "light": {
+    "player": {
+      "id": "P01",
+      "name": "Jalen Brunson",
+      "position": "1",
+      "age": 29,
+      "original_pps": 93.0,
+      "salary_m": 34.944
+    },
+    "scenario": {
+      "severity": "light",
+      "delta": 0.2,
+      "phi_PPS": 0.9,
+      "phi_Pot": 1.0,
+      "recovery_months": 1
+    },
+    "baseline": {
+      "team_strength": 471.41666666666663,
+      "predicted_wins": 82.0,
+      "expected_profit": -10.301845913167186,
+      "cvar_profit": -15.119671388567507,
+      "objective_value": 91.27553411758028,
+      "w_star": 0.0,
+      "decision": {
+        "ticketing": {
+          "p_reg": 1.0,
+          "d_sea": 0.1,
+          "m_prem": 1.0
+        },
+        "merch": {
+          "p_merc": 1.0,
+          "n_spon": 5,
+          "r_stream": 1.0
+        },
+        "venue": {
+          "n_ads": 3,
+          "b_maint": 1.0
+        },
+        "acquisition": {
+          "y_star": 0,
+          "r_rookie": 0.5
+        },
+        "trade": {
+          "n_st": 0
+        },
+        "contract": {
+          "y_ext": 0,
+          "n_min": 2
+        }
+      },
+      "solve_time": 7.51590895652771
+    },
+    "injured": {
+      "team_strength": 465.21666666666664,
+      "predicted_wins": 82.0,
+      "expected_profit": -12.00733129323638,
+      "cvar_profit": -16.56974380593522,
+      "objective_value": 89.62638318674989,
+      "w_star": 0.0,
+      "decision": {
+        "ticketing": {
+          "p_reg": 1.0,
+          "d_sea": 0.1,
+          "m_prem": 1.0
+        },
+        "merch": {
+          "p_merc": 1.0,
+          "n_spon": 5,
+          "r_stream": 1.0
+        },
+        "venue": {
+          "n_ads": 3,
+          "b_maint": 1.0
+        },
+        "acquisition": {
+          "y_star": 0,
+          "r_rookie": 0.5
+        },
+        "trade": {
+          "n_st": 0
+        },
+        "contract": {
+          "y_ext": 0,
+          "n_min": 2
+        }
+      },
+      "solve_time": 5.950539588928223
+    },
+    "impact": {
+      "team_strength_change": -1.3151847268870402,
+      "wins_lost": 0.0,
+      "expected_profit_change": -1.7054853800691934,
+      "cvar_change": -1.4500724173677142,
+      "objective_change": -1.6491509308303876
+    },
+    "delta_decision": {
+      "p_reg": 0.0,
+      "d_sea": 0.0,
+      "m_prem": 0.0,
+      "p_merc": 0.0,
+      "n_spon": 0,
+      "r_stream": 0.0,
+      "n_ads": 0,
+      "b_maint": 0.0,
+      "y_star": 0,
+      "r_rookie": 0.0,
+      "n_st": 0,
+      "y_ext": 0,
+      "n_min": 0
+    },
+    "optimizer_called": true,
+    "timestamp": "2026-02-02T13:59:11.402595"
+  },
+  "moderate": {
+    "player": {
+      "id": "P01",
+      "name": "Jalen Brunson",
+      "position": "1",
+      "age": 29,
+      "original_pps": 93.0,
+      "salary_m": 34.944
+    },
+    "scenario": {
+      "severity": "moderate",
+      "delta": 0.5,
+      "phi_PPS": 0.6,
+      "phi_Pot": 0.8,
+      "recovery_months": 3
+    },
+    "baseline": {
+      "team_strength": 471.41666666666663,
+      "predicted_wins": 82.0,
+      "expected_profit": -10.301845913167186,
+      "cvar_profit": -15.119671388567507,
+      "objective_value": 91.27553411758028,
+      "w_star": 0.0,
+      "decision": {
+        "ticketing": {
+          "p_reg": 1.0,
+          "d_sea": 0.1,
+          "m_prem": 1.0
+        },
+        "merch": {
+          "p_merc": 1.0,
+          "n_spon": 5,
+          "r_stream": 1.0
+        },
+        "venue": {
+          "n_ads": 3,
+          "b_maint": 1.0
+        },
+        "acquisition": {
+          "y_star": 0,
+          "r_rookie": 0.5
+        },
+        "trade": {
+          "n_st": 0
+        },
+        "contract": {
+          "y_ext": 0,
+          "n_min": 2
+        }
+      },
+      "solve_time": 7.36122727394104
+    },
+    "injured": {
+      "team_strength": 446.6166666666666,
+      "predicted_wins": 82.0,
+      "expected_profit": -17.553909017815005,
+      "cvar_profit": -21.13340562909876,
+      "objective_value": 82.9420262536512,
+      "w_star": 0.0,
+      "decision": {
+        "ticketing": {
+          "p_reg": 1.0,
+          "d_sea": 0.1,
+          "m_prem": 1.0
+        },
+        "merch": {
+          "p_merc": 1.0,
+          "n_spon": 5,
+          "r_stream": 1.0
+        },
+        "venue": {
+          "n_ads": 3,
+          "b_maint": 1.0
+        },
+        "acquisition": {
+          "y_star": 0,
+          "r_rookie": 0.5
+        },
+        "trade": {
+          "n_st": 0
+        },
+        "contract": {
+          "y_ext": 0,
+          "n_min": 2
+        }
+      },
+      "solve_time": 8.67615532875061
+    },
+    "impact": {
+      "team_strength_change": -5.2607389075481725,
+      "wins_lost": 0.0,
+      "expected_profit_change": -7.252063104647819,
+      "cvar_change": -6.013734240531253,
+      "objective_change": -8.333507863929071
+    },
+    "delta_decision": {
+      "p_reg": 0.0,
+      "d_sea": 0.0,
+      "m_prem": 0.0,
+      "p_merc": 0.0,
+      "n_spon": 0,
+      "r_stream": 0.0,
+      "n_ads": 0,
+      "b_maint": 0.0,
+      "y_star": 0,
+      "r_rookie": 0.0,
+      "n_st": 0,
+      "y_ext": 0,
+      "n_min": 0
+    },
+    "optimizer_called": true,
+    "timestamp": "2026-02-02T13:59:27.443677"
+  },
+  "severe": {
+    "player": {
+      "id": "P01",
+      "name": "Jalen Brunson",
+      "position": "1",
+      "age": 29,
+      "original_pps": 93.0,
+      "salary_m": 34.944
+    },
+    "scenario": {
+      "severity": "severe",
+      "delta": 0.8,
+      "phi_PPS": 0.2,
+      "phi_Pot": 0.3,
+      "recovery_months": 6
+    },
+    "baseline": {
+      "team_strength": 471.41666666666663,
+      "predicted_wins": 82.0,
+      "expected_profit": -10.301845913167186,
+      "cvar_profit": -15.119671388567507,
+      "objective_value": 91.27553411758028,
+      "w_star": 0.0,
+      "decision": {
+        "ticketing": {
+          "p_reg": 1.0,
+          "d_sea": 0.1,
+          "m_prem": 1.0
+        },
+        "merch": {
+          "p_merc": 1.0,
+          "n_spon": 5,
+          "r_stream": 1.0
+        },
+        "venue": {
+          "n_ads": 3,
+          "b_maint": 1.0
+        },
+        "acquisition": {
+          "y_star": 0,
+          "r_rookie": 0.5
+        },
+        "trade": {
+          "n_st": 0
+        },
+        "contract": {
+          "y_ext": 0,
+          "n_min": 2
+        }
+      },
+      "solve_time": 7.372807025909424
+    },
+    "injured": {
+      "team_strength": 421.81666666666666,
+      "predicted_wins": 82.0,
+      "expected_profit": -23.940744834618503,
+      "cvar_profit": -26.313382543693706,
+      "objective_value": 70.61292477237168,
+      "w_star": 0.0,
+      "decision": {
+        "ticketing": {
+          "p_reg": 1.0,
+          "d_sea": 0.1,
+          "m_prem": 1.0
+        },
+        "merch": {
+          "p_merc": 1.0,
+          "n_spon": 5,
+          "r_stream": 1.0
+        },
+        "venue": {
+          "n_ads": 3,
+          "b_maint": 1.0
+        },
+        "acquisition": {
+          "y_star": 0,
+          "r_rookie": 0.5
+        },
+        "trade": {
+          "n_st": 0
+        },
+        "contract": {
+          "y_ext": 0,
+          "n_min": 2
+        }
+      },
+      "solve_time": 22.050177097320557
+    },
+    "impact": {
+      "team_strength_change": -10.521477815096334,
+      "wins_lost": 0.0,
+      "expected_profit_change": -13.638898921451316,
+      "cvar_change": -11.193711155126199,
+      "objective_change": -20.662609345208594
+    },
+    "delta_decision": {
+      "p_reg": 0.0,
+      "d_sea": 0.0,
+      "m_prem": 0.0,
+      "p_merc": 0.0,
+      "n_spon": 0,
+      "r_stream": 0.0,
+      "n_ads": 0,
+      "b_maint": 0.0,
+      "y_star": 0,
+      "r_rookie": 0.0,
+      "n_st": 0,
+      "y_ext": 0,
+      "n_min": 0
+    },
+    "optimizer_called": true,
+    "timestamp": "2026-02-02T13:59:56.869642"
+  }
+}

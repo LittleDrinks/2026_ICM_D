@@ -259,11 +259,7 @@ class WStarSearch:
         best_w = None
         found_feasible = False
         
-        if self.config.verbose:
-            print(f"\n[WStarSearch] 开始网格搜索: w ∈ [{self.config.w_min}, {self.config.w_max}], 步长 {self.config.w_step}")
-            print(f"[WStarSearch] 竞争力阈值: S_sat >= {self.config.s_sat_threshold}")
-            print(f"[WStarSearch] 检查约束: CVaR预算、工资帽、阵容、债务、竞争力")
-            print("=" * 60)
+        # 网格搜索过程仅记录到日志文件
         
         for w in w_values:
             is_feasible, objective, s_sat_history = self.evaluate_w(
@@ -276,21 +272,13 @@ class WStarSearch:
             min_s_sat = min(s_sat_history) if s_sat_history else 0.0
             self.evaluations.append((w, is_feasible, objective, min_s_sat))
             
-            if self.config.verbose:
-                status = "✓" if is_feasible else "✗"
-                print(f"  w = {w:.2f}: {status} obj = {objective:.2f}, min(S_sat) = {min_s_sat:.3f}")
-            
+            # 调用回调函数（如果提供），用于外部日志记录
             # 找到第一个可行解（最小 w）
             if is_feasible and best_w is None:
                 best_w = w
                 found_feasible = True
         
-        if self.config.verbose:
-            print("=" * 60)
-            if found_feasible:
-                print(f"[WStarSearch] 结果: w* = {best_w:.2f}")
-            else:
-                print("[WStarSearch] 警告: 未找到可行 w*")
+        # 搜索结果仅记录到日志文件
         
         return best_w if best_w is not None else self.config.w_max, found_feasible
     

@@ -2,36 +2,6 @@
 
 基于 Rolling-Horizon Stochastic Mixed-Integer Programming (RH-SMIP) 的 NBA 球队决策优化系统。
 
-## 论文实现
-
-本项目 1:1 实现论文中的所有公式和算法：
-
-### 核心公式
-
-| 公式 | 描述 | 实现位置 |
-|------|------|----------|
-| Eq. 1 | 权重校准 | `src/solver/calibration.py` |
-| Eq. 2 | 竞争力下限 | `src/solver/objective.py` |
-| Eq. 3 | 胜场映射 | `src/models/performance.py` |
-| Eq. 4 | 状态向量定义 | `src/core/state.py` |
-| Eq. 5-12 | 状态动态方程 | `src/models/dynamics.py` |
-| Eq. 13-19 | 绩效模型 | `src/models/performance.py` |
-| Eq. 20-29 | 财务模型 | `src/models/finance.py` |
-| Eq. 30 | 目标函数 | `src/solver/objective.py` |
-| Eq. 31 | Moment-Based 模糊集 | `src/scenarios/ambiguity.py` |
-| Eq. 32-33 | CVaR 约束 | `src/solver/constraints.py` |
-
-### 功能需求
-
-- **FR-A**: 固定参数 (H=120月, α=0.95, η=0.25)
-- **FR-B**: 决策变量 (票价、商业、场馆、阵容)
-- **FR-C**: 收入模型 (门票、周边、赞助、场馆)
-- **FR-D**: 成本模型 (薪资、运营、奢侈税)
-- **FR-E**: 不确定性建模 (场景生成、DRO)
-- **FR-F**: 约束条件 (薪资帽、阵容、债务)
-- **FR-G**: 目标函数 (w*E[Profit] + (1-w)*CVaR)
-- **FR-H**: 基线对比 (B1, B2, B3)
-
 ## 项目结构
 
 ```
@@ -73,300 +43,366 @@ main/
 ├── doc/                # 文档和参考资料
 │   └── legacy/         # 历史文件归档
 ├── scripts/            # 工具脚本
-│   └── dev/            # 开发工具
-├── run_engine.py       # 主运行入口
-├── run_acquisition.py  # 球员获取策略
+│   └── main/           # 各小问主运行入口
+│       ├── config_factory.py      # 统一配置工厂（核心工具）
+│       ├── run_engine.py          # 问题1：基础优化模型 (RH-SMIP)
+│       ├── run_acquisition.py     # 问题2：球员获取策略
+│       ├── run_expansion.py       # 问题3：NBA扩军影响分析
+│       ├── run_media_strategy.py  # 问题4：媒体策略优化
+│       └── run_injury.py          # 问题5：球员伤病影响量化
 ├── environment.yml     # Conda 环境
 └── pyproject.toml      # 项目配置
 ```
 
-## 命令行参数
+## 快速开始
 
-| 参数 | 简写 | 说明 | 默认值 |
-|------|------|------|--------|
-| `--months` | `-m` | 运行月数 | 12 |
-| `--scenarios` | `-s` | 场景数量 | 100 |
-| `--fast` | - | 快速模式（3个w值，10场景，<1分钟） | - |
-
-### 快速开始
+**环境准备：**
 
 ```bash
+# 激活conda环境
 conda activate mcm
-python run_engine.py --fast           # 快速模式，<1分钟
-python run_engine.py --months 6       # 运行6个月
-python run_engine.py --scenarios 200  # 使用200个场景
-```
 
-### 球员获取策略 (US1-US3)
+# 问题1: 基础优化模型 (RH-SMIP)
+python scripts/main/run_engine.py --fast           # 快速模式，用于调参
+python scripts/main/run_engine.py --months 12      # 完整年度分析
 
-运行球员获取策略决策引擎，输出 JSON 与 HTML 报告：
+# 问题2: 球员获取策略 
+python scripts/main/run_acquisition.py --demo      # 使用demo数据
 
-```bash
-# 使用 demo 数据运行
-python run_acquisition.py --demo
+# 问题3: NBA扩军影响分析
+python scripts/main/run_expansion.py --scenarios light
 
-# 使用真实数据运行  
-python run_acquisition.py --data data/real
+# 问题4: 媒体策略优化
+python scripts/main/run_media_strategy.py --demo   
 
-# 覆盖 w* 权重
-python run_acquisition.py --demo --w 0.7
-
-# 查看详细日志
-python run_acquisition.py --demo --verbose
-```
-
-**输出文件**:
-- `outputs/reports/acquisition_strategy.json` - 决策变量与影响数据
-- `outputs/reports/acquisition_strategy.html` - 可视化报告（包含表格与图表）
-
-**Mock 数据说明**: demo 数据位于 `data/demo/`，字段格式已对齐真实数据要求（T027-T028）。详见 [data/demo/README.md](data/demo/README.md)。
-
----
-
-### Task 5: 球员伤病影响分析
-
-运行核心球员伤病影响量化分析（论文 T5.tex 实现）：
-
-```bash
-# 列出可分析的球员
-python scripts/main/run_injury.py --list
-
-# 分析 Brunson 轻伤
-python scripts/main/run_injury.py --player P01 --severity light
-
-# 分析所有三种伤病场景
-python scripts/main/run_injury.py --player P01 --all
-
-# 生成完整报告（含图表）
+# 问题5: 球员伤病影响量化
 python scripts/main/run_injury.py --player P01 --all --report
-
-# 分析 Towns 伤病（静默模式）
-python scripts/main/run_injury.py --player P02 --all --report -q
 ```
 
-**论文公式实现**:
+**命令行参数：**
 
-| 公式 | 描述 | 实现位置 |
-|------|------|----------|
-| Eq. pps_inj | PPS 调整 | `src/scenarios/adjustments.py` |
-| Eq. pot_inj | 潜力调整 | `src/scenarios/adjustments.py` |
-| Eq. ts_inj | 团队实力调整 | `src/scenarios/adjustments.py` |
-| Eq. ticket_rule | 门票收入调整 | `src/scenarios/adjustments.py` |
-| Eq. star_rule | 星光收入规则 | `src/scenarios/adjustments.py` |
-| Table (T5.tex) | 伤病场景参数 | `src/scenarios/injury.py` |
+| 参数            | 简写   | 说明                               | 默认值 |
+| --------------- | ------ | ---------------------------------- | ------ |
+| `--months`    | `-m` | 运行月数                           | 12     |
+| `--scenarios` | `-s` | 场景数量                           | 100    |
+| `--fast`      | -      | 快速模式（3个w值，10场景，<1分钟） | -      |
 
-**输出文件**:
-- `outputs/reports/injury_analysis_P01_*.json` - 分析结果 JSON
-- `outputs/reports/injury_analysis_P01_*.md` - Markdown 报告
-- `outputs/plots/question_5/injury_*.png` - 可视化图表
+## 参数配置与调试
 
-**伤病场景定义**:
+### 参数管理体系
 
-| 场景 | δ | φ_PPS | φ_Pot | 恢复期 |
-|------|-----|-------|-------|--------|
-| 轻伤 | 0.2 | 0.9 | 1.0 | 1个月 |
-| 中伤 | 0.5 | 0.6 | 0.8 | 3个月 |
-| 重伤 | 0.8 | 0.2 | 0.3 | 6个月 |
+本项目采用**统一参数配置**体系：
 
----
+- **主配置文件**: `data/params.csv` (5列: category,name,value,type,description)
+- **统一配置类**: `scripts/main/config_factory.UnifiedConfig` (单一数据源)
+- **参数转换器**: `config_factory.create_input_parameters()` (转换为内部格式)
 
-## 真实场景数据格式
+### 完整参数列表
+
+#### 1. 时间与规划周期参数
+
+| 参数        | 默认值 | 说明                |
+| ----------- | ------ | ------------------- |
+| `H`       | 120    | 规划期限 (月)       |
+| `delta_t` | 1      | 时间步长 (月)       |
+| `T0`      | 24     | 竞争力约束窗口 (月) |
+| `gamma`   | 0.99   | 月度折现因子        |
+
+#### 2. CVaR风险参数
+
+| 参数      | 默认值 | 说明           |
+| --------- | ------ | -------------- |
+| `alpha` | 0.95   | CVaR置信水平   |
+| `eta`   | 0.25   | CVaR风险预算   |
+| `tau`   | 0.5    | 伤病严重性阈值 |
+
+#### 3. 竞争力约束参数
+
+| 参数      | 默认值 | 说明           |
+| --------- | ------ | -------------- |
+| `S_min` | 0.48   | 最低竞争力阈值 |
+
+#### 4. 胜场映射参数
+
+| 参数   | 默认值 | 说明         |
+| ------ | ------ | ------------ |
+| `a0` | -55.0  | 胜场映射截距 |
+| `a1` | 0.25   | 胜场映射斜率 |
+
+#### 5. 市场饱和度参数
+
+| 参数   | 默认值 | 说明           |
+| ------ | ------ | -------------- |
+| `K`  | 1.0    | 饱和度最大值   |
+| `r`  | 0.15   | 饱和度曲线斜率 |
+| `W0` | 41.0   | 饱和度曲线中心 |
+
+#### 6. 化学反应参数
+
+| 参数        | 默认值 | 说明           |
+| ----------- | ------ | -------------- |
+| `gamma_1` | 0.02   | 连胜效应系数   |
+| `gamma_2` | 0.05   | 稳定期效应系数 |
+
+#### 7. 教练/员工效应参数
+
+| 参数            | 默认值 | 说明         |
+| --------------- | ------ | ------------ |
+| `coach_score` | 1.0    | 教练评分     |
+| `alpha_s`     | 0.1    | 员工投入系数 |
+
+#### 8. 伤病DRO参数
+
+| 参数      | 默认值 | 说明         |
+| --------- | ------ | ------------ |
+| `kappa` | 0.1    | 伤病损失指数 |
+
+#### 9. 财务约束参数
+
+| 参数         | 默认值 | 说明                    |
+| ------------ | ------ | ----------------------- |
+| `C_min`    | 10.0   | 最低流动性 (百万美元)   |
+| `D_max`    | 500.0  | 最大债务限额 (百万美元) |
+| `psi_DSCR` | 1.2    | 最低偿债覆盖率          |
+| `r_debt`   | 0.05   | 年化债务利率            |
+
+#### 10. 薪资帽参数
+
+| 参数                 | 默认值  | 说明                       | 使用情况 |
+| -------------------- | ------- | -------------------------- | -------- |
+| `cap_2026`         | 140.588 | 2025-26薪资帽 (百万美元)   | ✅ 活跃使用 |
+| `luxury_threshold` | 170.814 | 2025-26奢侈税线 (百万美元) | ✅ 活跃使用 |
+| `apron_level`      | 250.0   | 围裙线 (硬上限)            | ✅ 活跃使用 |
+
+#### 11. 收入模型参数
+
+| 参数                   | 默认值  | 说明                         |
+| ---------------------- | ------- | ---------------------------- |
+| `baseline_di`        | 70000.0 | 基准可支配收入 (美元/年)     |
+| `delta_alt`          | 0.1     | 替代运动竞争强度             |
+| `beta_star`          | 5.0     | 明星收入系数 (百万美元)      |
+| `B_ref`              | 100.0   | 参考品牌分                   |
+| `base_gate_revenue`  | 80.0    | 基础门票收入 (百万美元/年)   |
+| `base_merch_revenue` | 30.0    | 基础周边收入 (百万美元/年)   |
+| `base_sponsor_per`   | 3.0     | 每个赞助商收入 (百万美元/年) |
+
+#### 12. 成本模型参数
+
+| 参数              | 默认值 | 说明                       |
+| ----------------- | ------ | -------------------------- |
+| `C_fixed`       | 50.0   | 固定运营成本 (百万美元/年) |
+| `tax_rate_1`    | 1.5    | 第一档税率                 |
+| `tax_rate_2`    | 1.75   | 第二档税率                 |
+| `tax_rate_3`    | 2.5    | 第三档税率                 |
+| `tax_bracket_1` | 5.0    | 第一档区间 (百万美元)      |
+| `tax_bracket_2` | 10.0   | 第二档区间                 |
+
+#### 13. 终值DCF参数
+
+| 参数         | 默认值 | 说明             |
+| ------------ | ------ | ---------------- |
+| `r_WACC`   | 0.08   | 加权平均资本成本 |
+| `g_growth` | 0.03   | 终值增长率       |
+
+#### 14. 阵容约束
+
+| 参数           | 默认值 | 说明         |
+| -------------- | ------ | ------------ |
+| `roster_min` | 14     | 最少阵容人数 |
+| `roster_max` | 15     | 最多阵容人数 |
+
+#### 15. 初始状态参数
+
+| 参数                         | 默认值 | 说明                    |
+| ---------------------------- | ------ | ----------------------- |
+| `initial_cash`             | 50.0   | 初始现金 (百万美元)     |
+| `initial_debt`             | 0.0    | 初始债务 (百万美元)     |
+| `initial_days_stable`      | 90     | 初始稳定期 (天)         |
+| `initial_streak`           | 3      | 初始连胜/连败           |
+| `initial_win_rate`         | 0.6    | 初始近期胜率            |
+| `initial_fan_satisfaction` | 0.7    | 初始球迷满意度          |
+| `initial_brand_value`      | 3000.0 | 初始品牌价值 (百万美元) |
+
+#### 16. 场景生成与求解器配置
+
+| 参数                      | 默认值  | 说明               |
+| ------------------------- | ------- | ------------------ |
+| `n_scenarios`           | 100     | 场景数量           |
+| `random_seed`           | 42      | 随机种子           |
+| `solver_backend`        | "HIGHS" | 求解器后端         |
+| `solver_timeout`        | 3600    | 求解器超时 (秒)    |
+| `mip_gap`               | 0.01    | MIP相对间隙        |
+| `solver_use_gpu`        | False   | 是否启用GPU加速    |
+| `solver_gpu_id`         | 0       | GPU设备ID          |
+| `bundle_max_iter`       | 100     | Bundle最大迭代     |
+| `bundle_tol`            | 1e-4    | Bundle收敛容差     |
+| `bundle_mu`             | 1.0     | 近端参数           |
+| `bundle_size`           | 20      | 最大Bundle大小     |
+| `lagrangian_max_iter`   | 50      | Lagrangian最大迭代 |
+| `lagrangian_step_init`  | 1.0     | Lagrangian初始步长 |
+| `lagrangian_step_decay` | 0.95    | Lagrangian步长衰减 |
+| `w_grid_min`            | 0.0     | w网格下界          |
+| `w_grid_max`            | 1.0     | w网格上界          |
+| `w_grid_step`           | 0.1     | w网格步长          |
+| `rho_mu`                | 0.1     | DRO均值偏差半径    |
+| `rho_sigma`             | 0.2     | DRO标准差偏差半径  |
+
+#### 17. PPS权重
+
+| 参数    | 默认值 | 说明       |
+| ------- | ------ | ---------- |
+| `w_O` | 0.25   | 进攻权重   |
+| `w_I` | 0.15   | 影响力权重 |
+| `w_P` | 0.15   | 潜力权重   |
+| `w_D` | 0.15   | 防守权重   |
+| `w_R` | 0.10   | 篮板权重   |
+| `w_A` | 0.10   | 助攻权重   |
+| `w_B` | 0.10   | 品牌权重   |
+
+#### 18. 扩军参数
+
+| 参数                  | 默认值 | 说明         | 使用情况 |
+| --------------------- | ------ | ------------ | -------- |
+| `expansion_enabled` | False  | 是否启用扩军 | ⚠️ 仅在扩军脚本中使用 |
+
+#### 19. 媒体策略参数
+
+| 参数                     | 默认值 | 说明                      | 使用情况 |
+| ------------------------ | ------ | ------------------------- | -------- |
+| `media_enabled`        | False  | 是否启用媒体策略          | ⚠️ 仅在媒体脚本中使用 |
+| `base_streaming_rev`   | 15.0   | 基础流媒体收入 (百万美元) | ⚠️ 仅在媒体脚本中使用 |
+| `streaming_elasticity` | 0.5    | 流媒体投资弹性            | ⚠️ 仅在媒体脚本中使用 |
+
+### 参数使用情况说明
+
+**使用状态标记：**
+
+- ✅ **核心参数**: 在所有问题脚本中都被使用
+- ✅ **活跃使用**: 在核心模型计算中被使用
+- ⚠️ **条件使用**: 仅在特定脚本或场景下使用
+- ⚠️ **论文假设**: 论文中假设为固定值，实际未变化
+- ℹ️ **仅测试**: 仅在单元测试中使用
+
+**论文假设说明：**
+
+根据代码分析，能确认以下论文假设：
+
+1. **薪资帽固定**: 薪资帽在整个仿真过程中保持 $140.588M 不变，不使用增长参数
+2. **扩军与媒体参数**: 仅在相应的问题脚本中启用，核心模型默认关闭
+
+### 调参建议
+
+**关键敏感参数：**
+
+- `w_grid_step`: 影响求解精度和速度 (0.1=精确, 0.5=快速)
+- `n_scenarios`: 影响随机性建模质量 (100=标准, 10=调试)
+- `S_min`: 竞争力下限，直接影响策略激进度
+- `roster_min/max`: 阵容规模约束，影响引援策略
+- `a0, a1`: 胜场映射参数，需根据真实数据校准
+
+**调参工作流：**
+
+1. 修改 `data/params.csv` 中的参数值
+2. 运行脚本时自动加载新参数（无需重启）
+3. 对比 `outputs/` 目录中的结果差异
+4. 使用 `--fast` 模式快速迭代测试
+
+### 真实场景数据格式
 
 使用真实数据运行模型时，需要准备以下 CSV 文件。示例文件位于 `data/demo/` 目录。
 
-### 1. 球员阵容 (roster.csv) - **必需**
+#### 1. 球员阵容 (roster.csv) - **必需**
 
-| 列名 | 类型 | 说明 | 示例 |
-|------|------|------|------|
-| `player_id` | string | 球员唯一ID | P01 |
-| `name` | string | 球员姓名 | Jalen Brunson |
-| `position` | string | 位置 (PG/SG/SF/PF/C) | PG |
-| `age` | int | 年龄 | 29 |
-| `pps` | float | 球员表现评分 (0-100) | 93 |
-| `durability` | float | 耐久度评分 (0-100) | 81 |
-| `salary_m` | float | 年薪 (百万美元) | 34.94 |
-| `minutes_share` | float | 上场时间占比 (0-1) | 0.079 |
+| 列名              | 类型   | 说明                 | 示例          |
+| ----------------- | ------ | -------------------- | ------------- |
+| `player_id`     | string | 球员唯一ID           | P01           |
+| `name`          | string | 球员姓名             | Jalen Brunson |
+| `position`      | string | 位置 (PG/SG/SF/PF/C) | PG            |
+| `age`           | int    | 年龄                 | 29            |
+| `pps`           | float  | 球员表现评分 (0-100) | 93            |
+| `durability`    | float  | 耐久度评分 (0-100)   | 81            |
+| `salary_m`      | float  | 年薪 (百万美元)      | 34.94         |
+| `minutes_share` | float  | 上场时间占比 (0-1)   | 0.079         |
 
 **说明**: PPS (Player Performance Score) 是综合评分，计算公式见论文 Eq.13。
 
-### 2. 宏观经济预测 (macro.csv) - **可选**
+#### 2. 宏观经济预测 (macro.csv) - **可选**
 
-| 列名 | 类型 | 说明 | 示例 |
-|------|------|------|------|
-| `month` | int | 月份索引 (1-12) | 1 |
-| `disp_income` | float | 纽约人均可支配收入 ($/年) | 72000 |
-| `unemployment` | float | 失业率 (0-1) | 0.04 |
-| `alt_sports_attn` | float | 替代运动关注度 (0-1) | 0.12 |
-| `tv_revenue_m` | float | 月电视收入 (百万美元) | 8.5 |
+| 列名                | 类型  | 说明                      | 示例  |
+| ------------------- | ----- | ------------------------- | ----- |
+| `month`           | int   | 月份索引 (1-12)           | 1     |
+| `disp_income`     | float | 纽约人均可支配收入 ($/年) | 72000 |
+| `unemployment`    | float | 失业率 (0-1)              | 0.04  |
+| `alt_sports_attn` | float | 替代运动关注度 (0-1)      | 0.12  |
+| `tv_revenue_m`    | float | 月电视收入 (百万美元)     | 8.5   |
 
-### 3. 薪资帽预测 (salary_cap.csv) - **可选**
+#### 3. 薪资帽预测 (salary_cap.csv) - **可选**
 
-| 列名 | 类型 | 说明 | 示例 |
-|------|------|------|------|
-| `season` | string | 赛季 | 2025-26 |
-| `salary_cap_m` | float | 薪资帽 (百万美元) | 140.6 |
-| `luxury_tax_m` | float | 奢侈税线 (百万美元) | 170.8 |
-| `apron_1_m` | float | 第一档围裙 (百万美元) | 178.1 |
-| `apron_2_m` | float | 第二档围裙 (百万美元) | 188.9 |
-| `min_salary_m` | float | 最低薪资 (百万美元) | 1.16 |
-| `mle_m` | float | 中产特例 (百万美元) | 12.86 |
+| 列名             | 类型   | 说明                  | 示例    |
+| ---------------- | ------ | --------------------- | ------- |
+| `season`       | string | 赛季                  | 2025-26 |
+| `salary_cap_m` | float  | 薪资帽 (百万美元)     | 140.6   |
+| `luxury_tax_m` | float  | 奢侈税线 (百万美元)   | 170.8   |
+| `apron_1_m`    | float  | 第一档围裙 (百万美元) | 178.1   |
+| `apron_2_m`    | float  | 第二档围裙 (百万美元) | 188.9   |
+| `min_salary_m` | float  | 最低薪资 (百万美元)   | 1.16    |
+| `mle_m`        | float  | 中产特例 (百万美元)   | 12.86   |
 
-### 4. 教练配置 (coach.csv) - **可选**
+#### 4. 教练配置 (coach.csv) - **可选**
 
-| 列名 | 类型 | 说明 | 示例 |
-|------|------|------|------|
-| `coach_id` | string | 教练ID | C01 |
-| `name` | string | 教练姓名 | Tom Thibodeau |
-| `score` | float | 教练评分 (0-2) | 1.25 |
-| `specialty` | string | 专长 (offense/defense/development) | defense |
-| `years_experience` | int | 执教年数 | 12 |
-| `win_rate_career` | float | 职业生涯胜率 | 0.58 |
+| 列名                 | 类型   | 说明                               | 示例          |
+| -------------------- | ------ | ---------------------------------- | ------------- |
+| `coach_id`         | string | 教练ID                             | C01           |
+| `name`             | string | 教练姓名                           | Tom Thibodeau |
+| `score`            | float  | 教练评分 (0-2)                     | 1.25          |
+| `specialty`        | string | 专长 (offense/defense/development) | defense       |
+| `years_experience` | int    | 执教年数                           | 12            |
+| `win_rate_career`  | float  | 职业生涯胜率                       | 0.58          |
 
-### 5. 场馆配置 (venue.csv) - **可选**
+#### 5. 场馆配置 (venue.csv) - **可选**
 
-| 列名 | 类型 | 说明 | 示例 |
-|------|------|------|------|
-| `venue_name` | string | 场馆名称 | Madison Square Garden |
-| `capacity` | int | 座位容量 | 19812 |
-| `base_ticket_price` | float | 基础票价 ($) | 150 |
-| `premium_seats` | int | 豪华座位数 | 4500 |
-| `ad_slots` | int | 广告位数量 | 45 |
-| `food_revenue_per_game_m` | float | 每场餐饮收入 (百万美元) | 0.8 |
-| `maintenance_cost_m` | float | 年维护成本 (百万美元) | 2.5 |
+| 列名                        | 类型   | 说明                    | 示例                  |
+| --------------------------- | ------ | ----------------------- | --------------------- |
+| `venue_name`              | string | 场馆名称                | Madison Square Garden |
+| `capacity`                | int    | 座位容量                | 19812                 |
+| `base_ticket_price`       | float  | 基础票价 ($)            | 150                   |
+| `premium_seats`           | int    | 豪华座位数              | 4500                  |
+| `ad_slots`                | int    | 广告位数量              | 45                    |
+| `food_revenue_per_game_m` | float  | 每场餐饮收入 (百万美元) | 0.8                   |
+| `maintenance_cost_m`      | float  | 年维护成本 (百万美元)   | 2.5                   |
 
-### 6. 财务参数 (finance.csv) - **可选**
+#### 6. 财务参数 (finance.csv) - **可选**
 
-| 列名 | 类型 | 说明 | 示例 |
-|------|------|------|------|
-| `category` | string | 类别 (revenue/cost/finance) | revenue |
-| `item` | string | 项目名称 | gate_base |
-| `base_value` | float | 基础值 | 80.0 |
-| `unit` | string | 单位 | M$/year |
-| `notes` | string | 备注 | 基础门票收入 |
+| 列名           | 类型   | 说明                        | 示例         |
+| -------------- | ------ | --------------------------- | ------------ |
+| `category`   | string | 类别 (revenue/cost/finance) | revenue      |
+| `item`       | string | 项目名称                    | gate_base    |
+| `base_value` | float  | 基础值                      | 80.0         |
+| `unit`       | string | 单位                        | M$/year      |
+| `notes`      | string | 备注                        | 基础门票收入 |
 
-### 数据来源建议
+#### 数据来源建议
 
-| 数据类型 | 推荐来源 |
-|----------|----------|
+| 数据类型 | 推荐来源                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------- |
 | 球员数据 | [Basketball-Reference](https://www.basketball-reference.com), [ESPN](https://www.espn.com/nba/) |
-| 合同薪资 | [Spotrac](https://www.spotrac.com/nba/), [HoopsHype](https://hoopshype.com/salaries/) |
-| 薪资帽 | [NBA CBA](https://www.nba.com/cba), [RealGM](https://basketball.realgm.com/) |
-| 宏观经济 | [BLS](https://www.bls.gov/), [FRED](https://fred.stlouisfed.org/) |
+| 合同薪资 | [Spotrac](https://www.spotrac.com/nba/), [HoopsHype](https://hoopshype.com/salaries/)           |
+| 薪资帽   | [NBA CBA](https://www.nba.com/cba), [RealGM](https://basketball.realgm.com/)                    |
+| 宏观经济 | [BLS](https://www.bls.gov/), [FRED](https://fred.stlouisfed.org/)                               |
 
----
-
-## 安装
-
-### 使用 Conda (推荐)
-
-```bash
-# 创建环境
-conda env create -f environment.yml
-
-# 激活环境
-conda activate nyk-adms
-```
-
-### 使用 pip
-
-```bash
-pip install -e .
-```
-
-## 使用方法
-
-### 主优化引擎
-
-```bash
-conda activate mcm
-
-# 快速模式（推荐首次运行）
-python run_engine.py --fast
-
-# 标准运行（12个月）
-python run_engine.py --months 12
-
-# 自定义场景数量
-python run_engine.py --scenarios 200
-
-# 查看所有选项
-python run_engine.py --help
-```
-
-### 球员获取策略
-
-```bash
-# Demo 数据快速测试
-python run_acquisition.py --demo
-
-# 使用真实数据
-python run_acquisition.py --data data/real
-
-# 查看帮助
-python run_acquisition.py --help
-```
-
----
-
-## 测试
-
-```bash
-# 运行所有测试
-pytest tests/
-
-# 运行单元测试
-pytest tests/unit/
-
-# 运行特定测试
-pytest tests/unit/test_performance.py -v
-
-# 覆盖率报告
-pytest --cov=src tests/
-```
+**Mock 数据说明**: demo 数据位于 `data/demo/`，字段格式已对齐真实数据要求（T027-T028）。详见 [data/demo/README.md](data/demo/README.md)。
 
 ## 关键参数
 
-| 参数 | 值 | 描述 |
-|------|-----|------|
-| H | 120 | 计划周期 (月) |
-| Δt | 1 | 决策间隔 (月) |
-| α | 0.95 | CVaR 置信水平 |
-| η | 0.25 | 模糊集半径 |
-| T₀ | 24 | 锦标赛窗口 (月) |
-| S^min | 0.48 | 最低竞争力 |
-| \|Ω\| | 100 | 默认场景数 |
-
-## w* 网格搜索
-
-w* ∈ {0, 0.05, 0.10, ..., 0.95, 1.0}
-
-对每个 w 值运行完整的 RH-SMIP 求解，选择使目标函数最大的 w*。
-
-## 输出示例
-
-```
-========================================
-NYK-ADMS 第一年行动计划
-========================================
-
-## 财务预测
-- 期望利润: $156.3M
-- CVaR (α=0.95): $128.7M
-- 胜场目标: 47 场
-
-## 关键行动
-1. 签约 OG Anunoby (4年/$152M)
-2. 场馆升级 Level 2
-3. 票价调整: +5%
-4. 新增赞助商: 3 个
-
-## 月度决策摘要
-| 月份 | 票价 | 赞助商 | 阵容变动 |
-|------|------|--------|----------|
-| 1    | 1.05 | +1     | -        |
-| 2    | 1.05 | -      | 签约 1 人 |
-...
-```
+| 参数   | 值   | 描述            |
+| ------ | ---- | --------------- |
+| H      | 120  | 计划周期 (月)   |
+| Δt    | 1    | 决策间隔 (月)   |
+| α     | 0.95 | CVaR 置信水平   |
+| η     | 0.25 | 模糊集半径      |
+| T₀    | 24   | 锦标赛窗口 (月) |
+| S^min  | 0.48 | 最低竞争力      |
+| \|Ω\| | 100  | 默认场景数      |
 
 ## 许可证
 

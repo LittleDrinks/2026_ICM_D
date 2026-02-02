@@ -356,7 +356,7 @@ class InitialStateParameters:
     
     # 联盟
     cap_2026: float = 140.0       # 2025-26 工资帽 ($M)
-    cap_growth: float = 0.05      # 工资帽年增长率
+
     
     # 阵容 (从文件加载或模拟)
     roster_file: Optional[str] = None

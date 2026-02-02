@@ -35,17 +35,20 @@ import matplotlib
 matplotlib.use('Agg')
 
 # 导入项目模块
+from config_factory import UnifiedConfig, create_full_setup
 from src.core.params import InputParameters, MediaParameters
-from src.core.state import State
-from src.core.types import Decision
-from src.engine import NYKADMSEngine, EngineConfig
-from src.scenarios.generator import generate_scenarios
+from src.models.performance.team import (
+    compute_ts_raw,
+    compute_chemistry,
+    compute_injury_dro,
+    compute_staff_effect,
+    compute_ts_adj,
+    wins_from_strength,
+    compute_competitiveness,
+)
 from src.models.finance.revenue import compute_media_revenue
 from src.models.finance.cost import compute_media_cost
-from src.models.performance import (
-    compute_ts_raw, compute_chemistry, compute_injury_dro,
-    compute_staff_effect, compute_ts_adj, wins_from_strength, compute_competitiveness
-)
+from src.utils.optimization_logger import OptimizationLogger
 
 
 @dataclass
@@ -65,86 +68,20 @@ class MediaOptimizationResult:
     is_feasible: bool
 
 
-def create_initial_state(params: InputParameters, seed: int = 42) -> State:
-    """创建初始状态"""
-    from src.core.state import State, PlayerState, ChemistryState, FinancialState, MarketState, UncertaintyEstimates
-    from src.core.types import Position
-    import pandas as pd
-    
-    # 尝试加载阵容
-    roster_path = project_root / "data" / "nyk_roster_2026.csv"
-    if roster_path.exists():
-        df = pd.read_csv(roster_path)
-        roster = {}
-        pos_map = {'PG': Position.PG, 'SG': Position.SG, 'SF': Position.SF, 'PF': Position.PF, 'C': Position.C}
-        for _, row in df.iterrows():
-            age = int(row['age'])
-            if age <= 23: potential = 1.3
-            elif age <= 26: potential = 1.1
-            elif age <= 29: potential = 0.9
-            else: potential = 0.7
-            
-            player = PlayerState(
-                player_id=row['player_id'],
-                name=row['name'],
-                position=pos_map[row['position']],
-                age=age,
-                experience=max(1, age - 19),
-                pps=float(row['pps']),
-                potential=potential,
-                durability=float(row['durability']),
-                salary=float(row['salary_m']),
-                remaining_years=3,
-            )
-            roster[player.player_id] = player
-    else:
-        from src.data.mock.players import generate_nyk_roster
-        roster_list = generate_nyk_roster(seed=seed)
-        roster = {p.player_id: p for p in roster_list}
-    
-    return State(
-        t=0,
-        roster=roster,
-        chemistry=ChemistryState(
-            days_stable=90,
-            streak=3,
-            win_rate_recent=0.6,
-            roster_changes=0,
-        ),
-        finance=FinancialState(
-            cash=50.0,
-            debt=0.0,
-            cumulative_profit=0.0,
-            salary_cap=params.initial.cap_2026,
-            luxury_tax_threshold=params.initial.luxury_tax_threshold,
-            apron=params.initial.apron,
-        ),
-        market=MarketState(
-            tv_revenue=100.0,
-            fan_satisfaction=0.7,
-            market_saturation=0.6,
-            brand_value=3000.0,
-        ),
-        uncertainty=UncertaintyEstimates(
-            mu_hat=np.zeros(10),
-            sigma_hat=np.ones(10) * 0.1,
-            rho_mu=np.ones(10) * 0.1,
-            rho_sigma=np.ones(10) * 0.2,
-        ),
-    )
-
-
 def run_media_optimization(
+    config: UnifiedConfig = None,
     n_months: int = 12,
-    n_scenarios: int = 100,
+    n_scenarios: int = 100, 
     w_step: float = 0.1,
     seed: int = 42,
     verbose: bool = False,
+    compact: bool = True,
 ) -> List[MediaOptimizationResult]:
     """
-    运行完整优化，提取媒体相关决策
+    运行完整优化，提取媒体相关决策 (重构版 - 使用统一配置)
     
     Args:
+        config: 统一配置对象，如果为None则从CSV加载
         n_months: 优化月数
         n_scenarios: 场景数量
         w_step: 权重搜索步长
@@ -160,43 +97,49 @@ def run_media_optimization(
     print(f'  - w 步长: {w_step}')
     print(f'  - 随机种子: {seed}')
     
-    # 加载参数（从 CSV 或使用默认值）
-    csv_path = project_root / 'data' / 'params.csv'
-    if csv_path.exists():
-        params = InputParameters.from_csv(str(csv_path))
-        print(f'  - 已从 {csv_path} 加载参数')
+    # 加载或使用提供的配置
+    if config is None:
+        params_path = project_root / 'data' / 'params.csv'
+        config = UnifiedConfig.from_csv(params_path)
+        print(f'  - 已从CSV加载统一配置: {params_path}')
     else:
-        params = InputParameters()
-        print(f'  - 使用默认参数')
-    media_params = params.media
+        print(f'  - 使用提供的统一配置')
     
-    # 修改场景数
-    params.configurable.n_scenarios = n_scenarios
+    # 覆盖运行时参数
+    config.n_scenarios = n_scenarios
+    config.w_grid_step = w_step
     
-    # 创建初始状态
-    initial_state = create_initial_state(params, seed)
-    print(f'\n[初始状态]')
+    # 使用统一工厂一站式创建所有组件
+    print(f'\n[创建组件]')
+    setup = create_full_setup(
+        config=config,
+        use_dro=True,
+        use_cvar=True,
+        verbose=verbose
+    )
+    
+    engine = setup['engine']
+    initial_state = setup['initial_state']
+    scenarios = setup['scenarios']
+    params = setup['params']
+    
     print(f'  - 阵容人数: {len(initial_state.roster)}')
     print(f'  - 总薪资: ${initial_state.total_salary:.1f}M')
     
-    # 配置引擎
-    engine_config = EngineConfig(
-        use_dro=True,
-        use_cvar=True,
-        use_grid_search=True,
-        verbose=verbose,
-        save_history=True,
+    # 获取媒体参数
+    media_params = params.media
+    
+    # 创建日志器
+    logger = OptimizationLogger(
+        log_dir=str(project_root / 'outputs' / 'logs'),
+        prefix='media_strategy',
+        compact=compact,
+        console=True,
+        file=True,
     )
-    engine = NYKADMSEngine(engine_config)
-    engine.load_inputs(params)
     
-    # 修改 w 网格步长
-    engine.params.configurable.w_grid_step = w_step
-    
-    # 生成场景
-    player_ids = list(initial_state.roster.keys())
-    scenarios = engine.generate_scenarios(player_ids, seed=seed)
-    print(f'  - 生成 {scenarios.size} 个场景')
+    if logger.log_path:
+        print(f'[日志] 输出到: {logger.log_path}')
     
     # 运行滚动时域优化
     results: List[MediaOptimizationResult] = []
@@ -211,9 +154,102 @@ def run_media_optimization(
         state.t = t
         month_start = time.time()
         
+        # 月份分隔
+        logger.month_start(t + 1, n_months)
+        
         try:
+            # 网格搜索配置
+            n_w_points = int((config.w_grid_max - config.w_grid_min) / config.w_grid_step) + 1
+            
+            if compact:
+                logger.grid_search_header(
+                    w_min=config.w_grid_min,
+                    w_max=config.w_grid_max,
+                    step=config.w_grid_step,
+                    n_points=n_w_points,
+                    s_min=config.S_min,
+                )
+                
+                # 创建网格回调
+                def grid_callback(metrics: Dict[str, Any]):
+                    logger.grid_point(metrics['w'], metrics['i'] + 1, metrics['n_total'])
+                    
+                    logger.objective(
+                        w=metrics['w'],
+                        e_profit=metrics['result'].expected_profit,
+                        cvar=metrics['result'].cvar_profit,
+                        worst=metrics['result'].worst_case_profit,
+                        objective=metrics['result'].objective_value,
+                    )
+                    
+                    logger.performance(
+                        ts_raw=metrics['ts_raw'],
+                        c_chem=metrics['c_chem'],
+                        streak=state.chemistry.streak,
+                        days=state.chemistry.days_stable,
+                        wr=state.chemistry.win_rate_recent,
+                        dro_inj=metrics['dro_inj'],
+                        e_effect=metrics['e_effect'],
+                        coach=config.coach_score,
+                        ts_adj=metrics['ts_adj'],
+                        wins=metrics['wins'],
+                        s_sat=metrics['s_sat'],
+                    )
+                    
+                    logger.finance(
+                        revenue=metrics['revenue'],
+                        cost=metrics['cost'],
+                        profit=metrics['profit'],
+                        e_profit=metrics['result'].expected_profit,
+                        cvar=metrics['result'].cvar_profit,
+                    )
+                    
+                    logger.constraints(
+                        comp=metrics['constraint_comp'],
+                        s_sat=metrics['s_sat'],
+                        s_min=metrics['s_min'],
+                        salary=metrics['constraint_cap'],
+                        total_salary=metrics['total_salary'],
+                        cap=metrics['hard_cap'],
+                        roster=metrics['constraint_roster'],
+                        roster_size=metrics['roster_size'],
+                        min_roster=metrics['roster_min'],
+                        max_roster=metrics['roster_max'],
+                        cash=metrics['constraint_cash'],
+                        current_cash=metrics['current_cash'],
+                        min_cash=metrics['c_min'],
+                        debt=metrics['constraint_debt'],
+                        current_debt=metrics['current_debt'],
+                        max_debt=metrics['d_max'],
+                        all_satisfied=metrics['all_constraints_met'],
+                    )
+                    
+                    d = metrics['result'].decision
+                    logger.decision(
+                        p_reg=d.ticketing.p_reg,
+                        d_sea=d.ticketing.d_sea,
+                        m_prem=d.ticketing.m_prem,
+                        p_merc=d.merch.p_merc,
+                        n_spon=d.merch.n_spon,
+                        r_stream=d.merch.r_stream,
+                        n_ads=d.venue.n_ads,
+                        b_maint=d.venue.b_maint,
+                        y_star=1.0 if d.acquisition.y_star else 0.0,
+                        r_rookie=d.acquisition.r_rookie,
+                        n_st=d.trade.n_st,
+                        y_ext=d.contract.y_ext,
+                        n_min=d.contract.n_min,
+                    )
+                    
+                    logger.result(
+                        is_feasible=metrics['is_feasible'],
+                        is_best=metrics['is_new_best'],
+                    )
+            else:
+                grid_callback = None
+            
             # 调用优化器
-            result = engine.solve(state, w=None)  # 网格搜索
+            result = engine.solve(state, w=None, callback=grid_callback)  # 网格搜索
             
             if not result.is_feasible:
                 print(f'  月 {t+1}: 无可行解')
@@ -270,13 +306,68 @@ def run_media_optimization(
             )
             results.append(mr)
             
-            print(f'  月 {t+1:2d}: w*={engine.w_star:.2f}, r_stream={d.merch.r_stream:.2f}, '
-                  f'n_spon={d.merch.n_spon:2d}, 媒体利润=${media_profit:.1f}M, '
-                  f'总利润=${result.expected_profit:.1f}M [{month_time:.1f}s]')
+            # 输出月度总结
+            if compact:
+                logger.best_decision_summary(
+                    w_star=engine.w_star,
+                    objective=result.objective_value,
+                    e_profit=result.expected_profit,
+                    cvar=result.cvar_profit,
+                    worst=result.worst_case_profit,
+                    ts_adj=ts_adj,
+                    wins=wins,
+                    s_sat=s_sat,
+                    decision={
+                        'p_reg': d.ticketing.p_reg,
+                        'd_sea': d.ticketing.d_sea,
+                        'm_prem': d.ticketing.m_prem,
+                        'p_merc': d.merch.p_merc,
+                        'n_spon': d.merch.n_spon,
+                        'r_stream': d.merch.r_stream,
+                        'n_ads': d.venue.n_ads,
+                        'b_maint': d.venue.b_maint,
+                        'y_star': 1.0 if d.acquisition.y_star else 0.0,
+                        'r_rookie': d.acquisition.r_rookie,
+                        'n_st': d.trade.n_st,
+                        'y_ext': d.contract.y_ext,
+                        'n_min': d.contract.n_min,
+                    }
+                )
+            else:
+                print(f'  月 {t+1:2d}: w*={engine.w_star:.2f}, r_stream={d.merch.r_stream:.2f}, '
+                      f'n_spon={d.merch.n_spon:2d}, 媒体利润=${media_profit:.1f}M, '
+                      f'总利润=${result.expected_profit:.1f}M [{month_time:.1f}s]')
             
             # 状态转移
             realized_scenario = np.random.randint(0, scenarios.size)
+            old_state = state
             state = engine.step(state, result.decision, realized_scenario)
+            
+            # 状态转移日志
+            if compact:
+                logger.state_transition(
+                    old_cash=old_state.finance.cash,
+                    new_cash=state.finance.cash,
+                    d_cash=state.finance.cash - old_state.finance.cash,
+                    old_debt=old_state.finance.debt,
+                    new_debt=state.finance.debt,
+                    d_debt=state.finance.debt - old_state.finance.debt,
+                    old_roster=len(old_state.roster),
+                    new_roster=len(state.roster),
+                    d_roster=len(state.roster) - len(old_state.roster),
+                    old_salary=old_state.total_salary,
+                    new_salary=state.total_salary,
+                    d_salary=state.total_salary - old_state.total_salary,
+                    old_streak=old_state.chemistry.streak,
+                    new_streak=state.chemistry.streak,
+                    d_streak=state.chemistry.streak - old_state.chemistry.streak,
+                    old_days=old_state.chemistry.days_stable,
+                    new_days=state.chemistry.days_stable,
+                    d_days=state.chemistry.days_stable - old_state.chemistry.days_stable,
+                    old_wr=old_state.chemistry.win_rate_recent,
+                    new_wr=state.chemistry.win_rate_recent,
+                    d_wr=(state.chemistry.win_rate_recent - old_state.chemistry.win_rate_recent) * 100,
+                )
             
         except Exception as e:
             print(f'  月 {t+1}: 错误 - {e}')
@@ -292,6 +383,9 @@ def run_media_optimization(
     total_time = time.time() - total_start
     print('-' * 60)
     print(f'[优化完成] 总耗时: {total_time:.1f}s')
+    
+    # 关闭日志器
+    logger.close()
     
     return results
 
@@ -408,8 +502,8 @@ def plot_media_analysis(
     
     # w* vs r_stream
     axes[0].scatter(w_stars, r_streams, c='blue', s=80, alpha=0.7)
-    # 添加趋势线
-    if len(w_stars) > 1:
+    # 添加趋势线（需要足够多的不同点）
+    if len(w_stars) > 2 and np.std(w_stars) > 1e-6:
         z = np.polyfit(w_stars, r_streams, 1)
         p = np.poly1d(z)
         axes[0].plot(sorted(w_stars), p(sorted(w_stars)), 'r--', alpha=0.5, label='Trend')
@@ -421,8 +515,8 @@ def plot_media_analysis(
     axes[0].grid(True, alpha=0.3)
     
     # w* vs n_spon
-    axes[1].scatter(w_stars, n_spons, c='green', s=80, alpha=0.7)
-    if len(w_stars) > 1:
+    axes[1].scatter(w_stars, n_spons, c='green', s=80, alpha=0.7, label='Data')
+    if len(w_stars) > 2 and np.std(w_stars) > 1e-6:
         z = np.polyfit(w_stars, n_spons, 1)
         p = np.poly1d(z)
         axes[1].plot(sorted(w_stars), p(sorted(w_stars)), 'r--', alpha=0.5, label='Trend')
@@ -434,8 +528,8 @@ def plot_media_analysis(
     
     # CVaR vs Media Investment
     media_investments = [r.r_stream + r.n_spon / 20 for r in feasible]  # 归一化
-    axes[2].scatter(cvar_profits, media_investments, c='purple', s=80, alpha=0.7)
-    if len(cvar_profits) > 1:
+    axes[2].scatter(cvar_profits, media_investments, c='purple', s=80, alpha=0.7, label='Data')
+    if len(cvar_profits) > 2 and np.std(cvar_profits) > 1e-6:
         z = np.polyfit(cvar_profits, media_investments, 1)
         p = np.poly1d(z)
         x_sorted = sorted(cvar_profits)
@@ -592,12 +686,18 @@ def main():
     )
     parser.add_argument('--output', '-o', type=str, default='outputs', help='输出目录')
     parser.add_argument('--months', '-m', type=int, default=12, help='优化月数')
+    parser.add_argument('--scenarios', '-n', type=int, default=100, help='场景数量')
+    parser.add_argument('--step', '-s', type=float, default=0.1, help='w 网格搜索步长')
     parser.add_argument('--fast', action='store_true', help='快速模式: 2月, 10场景, w步长0.5')
-    parser.add_argument('--verbose', '-v', action='store_true', help='详细输出')
+    parser.add_argument('--compact', '-c', action='store_true', default=True,
+                        help='紧凑日志模式（默认开启）')
+    parser.add_argument('--verbose', '-v', action='store_true', help='详细模式（关闭紧凑日志）')
     parser.add_argument('--seed', type=int, default=42, help='随机种子')
     
     args = parser.parse_args()
-    output_dir = Path(args.output)
+    # 确保输出目录始终相对于项目根目录
+    output_path = args.output if Path(args.output).is_absolute() else project_root / args.output
+    output_dir = Path(output_path)
     
     print('=' * 70)
     print('  NYK-ADMS 任务 4: 媒体战略优化')
@@ -606,8 +706,8 @@ def main():
     
     # 配置
     n_months = args.months
-    n_scenarios = 100
-    w_step = 0.1
+    n_scenarios = args.scenarios
+    w_step = args.step
     
     if args.fast:
         n_months = 2
@@ -633,12 +733,16 @@ def main():
     
     # 运行优化
     total_start = time.time()
+    # verbose 模式关闭 compact
+    compact = args.compact and not args.verbose
+    
     results = run_media_optimization(
         n_months=n_months,
         n_scenarios=n_scenarios,
         w_step=w_step,
         seed=args.seed,
         verbose=args.verbose,
+        compact=compact,
     )
     total_time = time.time() - total_start
     

@@ -163,7 +163,7 @@ def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = Tru
     
     # 生成报告
     if save_report:
-        report_path = Path(__file__).parent / "outputs" / "reports" / "q1_vs_q3_comparison.md"
+        report_path = Path(__file__).parent.parent.parent / "outputs" / "reports" / "q1_vs_q3_comparison.md"
         report_path.parent.mkdir(parents=True, exist_ok=True)
         
         report = f"""# Q1 vs Q3 扩军影响对比分析

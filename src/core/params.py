@@ -20,8 +20,10 @@ class FixedParameters:
         H: 规划期限 (月)
         delta_t: 时间步长 (月)
         T0: 竞争力窗口 (月)
+        gamma: 月度折现因子
         alpha: CVaR 置信水平 (Eq. 17-18)
         eta: 风险预算
+        tau: 伤病严重性阈值
         S_min: 最低竞争力阈值
         r_debt: 债务利率 (年化)
         min_dscr: 最低偿债覆盖率
@@ -33,9 +35,15 @@ class FixedParameters:
     delta_t: int = 1          # 时间步长 (月)
     T0: int = 24              # 竞争力窗口 (月) = 2 years
     
+    # 折现因子
+    gamma: float = 0.99       # 月度折现因子
+    
     # 风险参数 (Eq. 17-18)
     alpha: float = 0.95       # CVaR 置信水平
     eta: float = 0.25         # 风险预算
+    
+    # 伤病参数
+    tau: float = 0.5          # 伤病严重性阈值
     
     # 竞争力约束
     S_min: float = 0.48       # 最低竞争力阈值
@@ -49,6 +57,31 @@ class FixedParameters:
     # 阵容约束
     roster_min: int = 14      # 最少阵容人数 (论文原文: 14 <= |I_t| <= 15)
     roster_max: int = 15      # 最多阵容人数
+    
+    # 经济参数
+    baseline_di: float = 70000.0  # 基准可支配收入($/年)
+    delta_alt: float = 0.1        # 替代运动竞争强度
+    beta_star: float = 5.0        # 明星收入系数($M)
+    B_ref: float = 100.0          # 参考品牌分
+    
+    # 收入参数
+    base_gate_revenue: float = 80.0    # 基础门票收入($M/年)
+    base_merch_revenue: float = 30.0   # 基础周边收入($M/年)
+    base_sponsor_per: float = 3.0      # 每个赞助商收入($M/年)
+    
+    # 成本参数
+    C_fixed: float = 50.0              # 固定运营成本($M/年)
+    
+    # 奢侈税参数
+    tax_rate_1: float = 1.5            # 奢侈税第一档税率
+    tax_rate_2: float = 1.75           # 奢侈税第二档税率
+    tax_rate_3: float = 2.5            # 奢侈税第三档税率
+    tax_bracket_1: float = 5.0         # 奢侈税第一档区间($M)
+    tax_bracket_2: float = 10.0        # 奢侈税第二档区间($M)
+    
+    # 估值参数
+    r_WACC: float = 0.08               # 加权平均资本成本
+    g_growth: float = 0.03             # 终值增长率
     
     def __post_init__(self):
         """验证参数范围"""
@@ -104,6 +137,18 @@ class ConfigurableParameters:
     # 教练效应参数 (Eq. 7)
     coach_effect: float = 1.0 # 教练系数
     
+    # 市场饱和度参数
+    K: float = 1.0            # 市场饱和度上限
+    r: float = 0.15           # 市场饱和度斜率
+    W0: float = 41.0          # 市场饱和度中心
+    
+    # 化学/表现参数
+    gamma_1: float = 0.02     # 连胜效应系数
+    gamma_2: float = 0.05     # 稳定期效应系数
+    coach_score: float = 1.0  # 教练评分(0-2)
+    alpha_s: float = 0.1      # 员工投入系数
+    kappa: float = 0.1        # 伤病损失指数
+    
     # 饱和度参数
     sat_alpha: float = 0.5    # 饱和度计算参数
     sat_beta: float = 0.3     # 饱和度计算参数
@@ -148,6 +193,15 @@ class ConfigurableParameters:
     w_grid_max: float = 1.0     # 权重上界
     w_grid_step: float = 0.05   # 网格步长
     
+    # PPS 权重参数
+    w_O: float = 0.25           # PPS进攻权重
+    w_I: float = 0.15           # PPS影响力权重
+    w_P: float = 0.15           # PPS潜力权重
+    w_D: float = 0.15           # PPS防守权重
+    w_R: float = 0.10           # PPS篮板权重
+    w_A: float = 0.10           # PPS助攻权重
+    w_B: float = 0.10           # PPS品牌权重
+    
     # Task 3: Expansion Plumbing (Inject params here to avoid signature changes)
     expansion_params: Optional['ExpansionParameters'] = None
     expansion_context: Optional[dict] = field(default_factory=dict)
@@ -173,7 +227,6 @@ class InitialStateParameters:
         initial_cash: 初始现金 ($M)
         initial_debt: 初始债务 ($M)
         cap_2026: 2025-26 工资帽 ($M)
-        cap_growth: 工资帽年增长率
         luxury_tax_threshold: 奢侈税阈值 ($M)
         roster_file: 阵容文件路径（可选）
         initial_fan_sat: 初始球迷满意度
@@ -185,7 +238,6 @@ class InitialStateParameters:
     
     # 联盟
     cap_2026: float = 140.588      # 2025-26 工资帽 ($M)
-    cap_growth: float = 0.05       # 工资帽年增长率
     luxury_tax_threshold: float = 170.814 # 奢侈税阈值 ($M)
     apron: float = 250.0           # 围裙线/硬上限 ($M) - 超过此值无法签人
     
@@ -195,6 +247,15 @@ class InitialStateParameters:
     # 市场
     initial_fan_sat: float = 0.7   # 初始球迷满意度
     initial_brand: float = 3000.0  # 初始品牌价值 ($M)
+    
+    # 化学反应/历史状态
+    initial_days_stable: int = 90  # 初始稳定期(天)
+    initial_streak: int = 3        # 初始连胜/连败
+    initial_win_rate: float = 0.6  # 初始胜率
+    
+    # DRO 参数
+    rho_mu: float = 0.1            # DRO均值偏差半径
+    rho_sigma: float = 0.2         # DRO方差偏差半径
     
     def __post_init__(self):
         """验证参数范围"""
@@ -211,6 +272,9 @@ class MediaParameters:
     Task 4: 媒体战略参数 (Media Strategy Parameters)
     参考: T4.tex, data-model.md
     """
+    # 核心开关
+    media_enabled: bool = False             # 是否启用媒体策略
+    
     # 流媒体参数
     base_streaming_rev: float = 15.0        # M$ (基础年度潜力)
     streaming_elasticity: float = 0.5       # 对投资的敏感度 (α in R_stream = Base * r^α)
@@ -235,6 +299,7 @@ class ExpansionParameters:
     """
     # 核心开关
     ENABLED: bool = False
+    expansion_enabled: bool = False  # CSV 兼容别名
     
     # 扩军球队参数
     NEW_TEAMS_COUNT: int = 2
@@ -262,6 +327,11 @@ class ExpansionParameters:
     # 扩军选秀参数
     PROTECTED_COUNT: int = 8
     PICK_PROB: float = 0.08   # p_pick
+    
+    def __post_init__(self):
+        """同步 ENABLED 和 expansion_enabled"""
+        if self.expansion_enabled and not self.ENABLED:
+            self.ENABLED = self.expansion_enabled
 
 
 @dataclass
@@ -297,6 +367,7 @@ class InputParameters:
         config_data = {}
         initial_data = {}
         expansion_data = {}
+        media_data = {}
         
         type_converters = {
             'int': int,
@@ -328,19 +399,23 @@ class InputParameters:
                     initial_data[name] = value
                 elif category == 'expansion':
                     expansion_data[name] = value
+                elif category == 'media':
+                    media_data[name] = value
         
         # 过滤 None 值
         fixed_data = {k: v for k, v in fixed_data.items() if v is not None}
         config_data = {k: v for k, v in config_data.items() if v is not None}
         initial_data = {k: v for k, v in initial_data.items() if v is not None}
         expansion_data = {k: v for k, v in expansion_data.items() if v is not None}
+        media_data = {k: v for k, v in media_data.items() if v is not None}
         
         fixed = FixedParameters(**fixed_data)
         configurable = ConfigurableParameters(**config_data)
         initial = InitialStateParameters(**initial_data)
         expansion = ExpansionParameters(**expansion_data)
+        media = MediaParameters(**media_data)
         
-        return cls(fixed=fixed, configurable=configurable, initial=initial, expansion=expansion)
+        return cls(fixed=fixed, configurable=configurable, initial=initial, expansion=expansion, media=media)
 
     def to_csv(self, path: str) -> None:
         """
@@ -404,7 +479,6 @@ class InputParameters:
             'initial_cash': '初始现金($M)',
             'initial_debt': '初始债务($M)',
             'cap_2026': '2025-26工资帽($M)',
-            'cap_growth': '工资帽年增长率',
             'luxury_tax_threshold': '奢侈税阈值($M)',
             'initial_fan_sat': '初始球迷满意度',
             'initial_brand': '初始品牌价值($M)',

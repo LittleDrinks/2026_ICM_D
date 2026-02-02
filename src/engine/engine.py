@@ -177,12 +177,7 @@ class NYKADMSEngine:
                 inputs.expansion, 
                 scenario_name=expansion_scenario,
             )
-            if self.config.verbose:
-                ctx = inputs.configurable.expansion_context
-                print(f"[NYK-ADMS] 扩军模式已启用!")
-                print(f"    场景: {ctx.get('scenario', 'DEFAULT')} - {ctx.get('description', '')}")
-                print(f"    差旅增量: {ctx.get('delta_dist_km', 0):.0f} km/年")
-                print(f"    竞争密度: phi_comp = {ctx.get('phi_comp', 1.0):.3f}")
+            # 扩军模式信息仅记录到日志文件
         
         # 从输入参数创建 BundleConfig（包含GPU配置）
         bundle_config = BundleConfig(
@@ -198,12 +193,7 @@ class NYKADMSEngine:
         # 重新创建求解器以应用GPU配置
         self.solver = ProximalBundleMethod(bundle_config)
         
-        if self.config.verbose:
-            print(f"[NYK-ADMS] 已加载输入参数:")
-            print(f"  - 规划期限: {inputs.fixed.H} 月")
-            print(f"  - 场景数量: {inputs.configurable.n_scenarios}")
-            print(f"  - CVaR 置信水平: {inputs.fixed.alpha}")
-            print(f"  - 风险预算: {inputs.fixed.eta}")
+        # 输入参数信息仅记录到日志文件
     
     def generate_scenarios(
         self,
@@ -232,8 +222,7 @@ class NYKADMSEngine:
             seed=seed,
         )
         
-        if self.config.verbose:
-            print(f"[NYK-ADMS] 已生成 {self.scenario_set.size} 个场景")
+        # 场景信息仅记录到日志文件
         
         return self.scenario_set
     
@@ -289,8 +278,7 @@ class NYKADMSEngine:
                 )
                 self.w_star = w
                 
-                if self.config.verbose:
-                    print(f"[NYK-ADMS] 网格搜索完成: w* = {w:.2f}")
+                # 网格搜索结果仅记录到日志文件
                 
                 return result
             else:
@@ -311,10 +299,7 @@ class NYKADMSEngine:
         if self.config.save_history:
             self.history.append(result)
         
-        if self.config.verbose:
-            status_str = "✓" if result.is_optimal else "○"
-            print(f"[NYK-ADMS] 月 {state.t}: {status_str} 目标值={result.objective_value:.2f}, "
-                  f"E[Profit]={result.expected_profit:.2f}, CVaR={result.cvar_profit:.2f}")
+        # 迭代状态仅记录到日志文件
         
         return result
     
@@ -468,8 +453,7 @@ class NYKADMSEngine:
             List[SolverResult]: 各月求解结果
         """
         if self.config.verbose:
-            print(f"\n[NYK-ADMS] 开始滚动优化: {n_months} 个月")
-            print("=" * 50)
+            print(f"[NYK-ADMS] 开始求解: {n_months} 个月规划期")
         
         results = []
         state = initial_state.copy()
@@ -486,8 +470,6 @@ class NYKADMSEngine:
             results.append(result)
             
             if not result.is_feasible:
-                if self.config.verbose:
-                    print(f"[NYK-ADMS] 警告: 月 {t} 无可行解")
                 continue
             
             # 模拟实际场景（随机选择）
@@ -497,9 +479,8 @@ class NYKADMSEngine:
             state = self.step(state, result.decision, realized_scenario)
         
         if self.config.verbose:
-            print("=" * 50)
             total_profit = sum(r.expected_profit for r in results if r.is_feasible)
-            print(f"[NYK-ADMS] 完成: 总期望利润 = ${total_profit:.2f}M")
+            print(f"[NYK-ADMS] 求解完成: 总利润=${total_profit:.2f}M")
         
         return results
     

@@ -209,6 +209,73 @@ class InjuryAdjustmentResult:
         return (self.adjusted_total_revenue - self.baseline_total_revenue) / self.baseline_total_revenue * 100
 
 
+def apply_injury_to_state(
+    state: 'State',
+    player_id: str,
+    scenario: InjuryScenario,
+) -> 'State':
+    """
+    将伤病应用到 State 对象，返回修改后的新状态（用于重新求解优化问题）
+    
+    T5.tex: "For each injury scenario...re-solve the **same rolling-horizon optimization problem**"
+    
+    这个函数创建 State 的副本，并修改指定球员的状态，用于传入 engine.solve() 重新求解。
+    
+    Args:
+        state: 原始状态 S_t
+        player_id: 受伤球员 ID
+        scenario: 伤病场景
+        
+    Returns:
+        State: 伤病调整后的新状态，可传入 engine.solve() 重新求解
+    """
+    # 深拷贝状态
+    injured_state = state.copy()
+    
+    # 找到受伤球员
+    if player_id not in injured_state.roster:
+        raise ValueError(f"球员 {player_id} 不在阵容中")
+    
+    player = injured_state.roster[player_id]
+    
+    # 应用 T5.tex 伤病调整
+    # Eq. pps_inj: PPS_i*^inj = phi_PPS(delta) * PPS_i*
+    adjusted_pps = scenario.phi_PPS * player.pps
+    
+    # Eq. pot_inj: Pot^inj = phi_Pot(delta) * Pot (限制在有效范围内)
+    adjusted_pot = max(0.5, min(1.5, scenario.phi_Pot * player.potential))
+    
+    # 更新球员状态
+    from src.core.state import PlayerState
+    injured_player = PlayerState(
+        player_id=player.player_id,
+        name=player.name,
+        position=player.position,
+        age=player.age,
+        experience=player.experience,
+        pps=adjusted_pps,  # 应用 PPS 调整
+        potential=adjusted_pot,  # 应用潜力调整（已限制范围）
+        durability=player.durability,
+        salary=player.salary,
+        remaining_years=player.remaining_years,
+        contract_type=player.contract_type,
+        is_injured=True,  # 标记为受伤
+        injury_severity=scenario.delta,  # 设置伤病严重程度
+        offense=player.offense,
+        impact=player.impact,
+        playmaking=player.playmaking,
+        defense=player.defense,
+        rebounding=player.rebounding,
+        athleticism=player.athleticism,
+        brand=player.brand,
+        expected_minutes=player.expected_minutes * scenario.phi_PPS if player.expected_minutes else None,
+    )
+    
+    injured_state.roster[player_id] = injured_player
+    
+    return injured_state
+
+
 def apply_all_injury_adjustments(
     player_state: PlayerInjuryState,
     scenario: InjuryScenario,

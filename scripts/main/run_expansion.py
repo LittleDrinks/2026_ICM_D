@@ -31,43 +31,10 @@ import numpy as np
 # 添加项目路径
 sys.path.insert(0, str(Path(__file__).parent))
 
-from run_shared import (
-    BaseConfig,
-    apply_fast_mode,
-    convert_config_to_params,
-    create_initial_state,
-    run_optimization_loop,
-    setup_engine,
-    generate_scenario_set,
-    add_common_args,
-    apply_args_to_config,
-)
+# 定义项目根目录
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 
-
-@dataclass
-class ExpansionConfig(BaseConfig):
-    """Problem 3 配置 - 扩军情景"""
-    
-    # 扩军开关
-    expansion_enabled: bool = True
-    
-    # 扩军参数 (参考论文)
-    new_teams_count: int = 2       # 新增球队数
-    cd_travel: float = 0.012       # $12k / 1000km
-    lambda_comp: float = 0.20      # 竞争密度乘数
-    
-    # TV 收入调整
-    xi_nat: float = 0.06           # 全美电视增长
-    xi_rsn: float = 0.50           # RSN 增长敏感度
-    psi_rsn: float = 0.35          # RSN 竞争惩罚
-    
-    # 选秀风险
-    protected_count: int = 8       # 保护名单人数
-    pick_prob: float = 0.08        # 选中概率
-
-
-# 默认配置实例
-EXPANSION_CONFIG = ExpansionConfig()
+from config_factory import UnifiedConfig, create_full_setup
 
 
 @dataclass
@@ -83,16 +50,16 @@ class ScenarioResult:
 
 
 def run_single_scenario(
-    config: ExpansionConfig,
+    config: UnifiedConfig,
     scenario_name: str,
     n_months: int = 12,
     verbose: bool = True,
 ) -> ScenarioResult:
     """
-    运行单个扩军场景
+    运行单个扩军场景 (重构版 - 使用统一配置)
     
     Args:
-        config: 扩军配置
+        config: 统一配置
         scenario_name: 场景名称 ('BOS', 'NYC', 'MIN')
         n_months: 模拟月数
         verbose: 是否输出详细日志
@@ -112,6 +79,17 @@ def run_single_scenario(
     
     if verbose:
         print(f"\n  [场景 {scenario_name}] {description}")
+    
+    # 扩军相关配置
+    config.expansion_enabled = True
+    config.new_teams_count = 2
+    config.cd_travel = 0.012      # $12k / 1000km
+    config.lambda_comp = 0.20     # 竞争密度乘数  
+    config.xi_nat = 0.06          # 全美电视增长
+    config.xi_rsn = 0.50          # RSN 增长敏感度
+    config.psi_rsn = 0.35         # RSN 竞争惩罚
+    config.protected_count = 8    # 保护名单人数
+    config.pick_prob = 0.08       # 选中概率
     
     # 创建扩军参数
     expansion_params = ExpansionParameters(
@@ -133,42 +111,29 @@ def run_single_scenario(
         print(f"    差旅增量: {exp_context['delta_dist_km']:.0f} km/年")
         print(f"    竞争密度: phi_comp = {exp_context['phi_comp']:.3f}")
     
-    # 转换配置
-    params = convert_config_to_params(config, expansion_params=expansion_params)
+    # 使用统一工厂创建组件
+    setup = create_full_setup(config=config, use_dro=True, use_cvar=True, verbose=verbose)
+    params = setup['params']
+    engine = setup['engine']
+    initial_state = setup['initial_state']
+    scenarios = setup['scenarios']
+    
     # 注入场景上下文
     params.configurable.expansion_context = exp_context
     
-    # 创建初始状态
-    initial_state = create_initial_state(config)
+    # 运行优化 (简化版)
+    results = []
+    current_state = initial_state
     
-    # 创建引擎 (传入场景名称)
-    from src.engine import NYKADMSEngine, EngineConfig
-    engine_config = EngineConfig(verbose=False, use_grid_search=True)
-    engine = NYKADMSEngine(engine_config)
-    engine.load_inputs(params, expansion_scenario=scenario_name)
-    
-    # 生成场景
-    scenarios = generate_scenario_set(engine, initial_state, config.random_seed)
-    
-    # 运行优化循环 (静默模式)
-    from datetime import datetime
-    log_dir = Path(__file__).parent.parent.parent / "outputs" / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_file = log_dir / f"expansion_{scenario_name}_{timestamp}.log"
-    
-    results = run_optimization_loop(
-        config=config,
-        params=params,
-        initial_state=initial_state,
-        engine=engine,
-        scenarios=scenarios,
-        n_months=n_months,
-        problem_name=f"P3-{scenario_name}",
-        on_month_end=None,
-        verbose=False,  # 静默运行
-        log_file=log_file,
-    )
+    for month in range(n_months):
+        monthly_results = engine.optimize(current_state, scenarios)
+        if monthly_results and monthly_results[0].is_feasible:
+            result = monthly_results[0]
+            results.append(result)
+            current_state = result.state_next
+        else:
+            if verbose:
+                print(f"    月 {month+1}: 无可行解")
     
     # 汇总结果
     feasible = [r for r in results if r.is_feasible]
@@ -189,7 +154,7 @@ def run_single_scenario(
     )
 
 
-def run_baseline(config: ExpansionConfig, n_months: int = 12, verbose: bool = True) -> ScenarioResult:
+def run_baseline(config: UnifiedConfig, n_months: int = 12, verbose: bool = True) -> ScenarioResult:
     """
     运行基线场景 (无扩军)
     
@@ -205,7 +170,7 @@ def run_baseline(config: ExpansionConfig, n_months: int = 12, verbose: bool = Tr
         print("\n  [基线] 无扩军 (30队)")
     
     # 禁用扩军 - 复制配置但不使用 n_months
-    baseline_config = ExpansionConfig()
+    baseline_config = UnifiedConfig.from_csv(PROJECT_ROOT / 'data' / 'params.csv')
     baseline_config.expansion_enabled = False
     # 复制场景和随机种子配置
     baseline_config.n_scenarios = config.n_scenarios
@@ -394,7 +359,7 @@ def generate_comparison_report(
     print(f"\n[报告] 已生成: {report_path}")
 
 
-def run_expansion_optimization(config: ExpansionConfig, n_months: int = 12, verbose: bool = True):
+def run_expansion_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = True):
     """
     运行 Problem 3 扩军模拟 - 三场景对比
     
@@ -459,52 +424,62 @@ def run_expansion_optimization(config: ExpansionConfig, n_months: int = 12, verb
 
 def main():
     parser = argparse.ArgumentParser(description="NYK-ADMS Problem 3: 扩军模拟 (三场景对比)")
-    add_common_args(parser)
+    parser.add_argument("--months", "-m", type=int, default=12, help="优化月数")
+    parser.add_argument("--verbose", "-v", action="store_true", help="详细输出")
+    parser.add_argument("--fast", action="store_true", help="快速模式")
     parser.add_argument("--no-expansion", action="store_true", help="禁用扩军（仅运行基线）")
     parser.add_argument("--scenario", type=str, choices=['BOS', 'NYC', 'MIN', 'ALL'], 
                         default='ALL', help="运行特定场景或全部")
+    parser.add_argument("--compact", type=lambda x: x.lower() in ('true', '1', 'yes'),
+                        default=True, help="紧凑日志模式 (默认: True)")
     args = parser.parse_args()
     
-    config = EXPANSION_CONFIG
+    # 加载统一配置
+    config = UnifiedConfig.from_csv(PROJECT_ROOT / 'data' / 'params.csv')
     
     if args.no_expansion:
         config.expansion_enabled = False
         print("[对照组] 扩军已禁用")
     
-    n_months = apply_args_to_config(args, config)
+    # 快速模式调整
+    if args.fast:
+        config.w_grid_step = 0.5
+        config.n_scenarios = 10
+        args.months = min(args.months, 2)
+        print("[快速模式] 已启用")
     
     try:
         if args.scenario == 'ALL':
             # 运行完整三场景对比
-            all_results = run_expansion_optimization(
-                config, n_months=n_months, 
-                verbose=getattr(args, 'verbose', True)
-            )
-            
-            # 生成图表
-            from src.utils.plot_results import generate_plots_for_results
-            output_dir = "outputs/plots/question_3"
-            
-            # 为每个场景生成图表
-            for name, sc in all_results['scenarios'].items():
-                plots = generate_plots_for_results(
-                    sc.results, 
-                    f"{output_dir}/{name}", 
-                    f"Q3-{name}"
+            scenarios = ['BOS', 'NYC', 'MIN']
+            results = {}
+            for scenario in scenarios:
+                print(f"\n\n{'='*60}")
+                print(f"  运行场景: {scenario}")
+                print(f"{'='*60}")
+                
+                result = run_single_scenario(
+                    config, scenario, n_months=args.months, 
+                    verbose=args.verbose
                 )
+                results[scenario] = result
+                
+            # 输出对比摘要
+            print(f"\n\n{'='*60}")
+            print(f"  三场景结果对比")  
+            print(f"{'='*60}")
             
-            print(f"\n图表已保存到: {output_dir}")
+            for name, result in results.items():
+                print(f"  {name}: 总利润 ${result.total_profit:.1f}M, "
+                      f"月均利润 ${result.avg_monthly_profit:.1f}M")
+            
         else:
             # 运行单个场景
             result = run_single_scenario(
-                config, args.scenario, n_months=n_months, 
-                verbose=getattr(args, 'verbose', True)
+                config, args.scenario, n_months=args.months, 
+                verbose=args.verbose
             )
-            
-            from src.utils.plot_results import generate_plots_for_results
-            output_dir = f"outputs/plots/question_3/{args.scenario}"
-            plots = generate_plots_for_results(result.results, output_dir, f"Q3-{args.scenario}")
-            print(f"\n图表已保存到: {output_dir}")
+            print(f"\n场景 {args.scenario} 完成: 总利润 ${result.total_profit:.1f}M")
         
         print("\n运行完成!")
     except Exception as e:

@@ -37,368 +37,21 @@ if sys.platform == 'win32':
 # 添加项目路径
 sys.path.insert(0, str(Path(__file__).parent))
 
+# 定义项目根目录
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 
-# =============================================================================
-# =========== 【用户配置区】: 所有需要手动输入的参数都在这里 ====================
-# =============================================================================
-# 以下参数对应论文 Table 1 (Appendix A) 的必需输入参数
-
-@dataclass
-class UserConfig:
-    """
-    用户可配置参数汇总
-    
-    对应论文 Table 1 (Appendix A) 中标记为 "required input" 的参数。
-    修改这些参数后重新运行脚本即可。
-    """
-    
-    # =========================================================================
-    # 一、时间与规划周期参数
-    # =========================================================================
-    H: int = 120                # 规划期限 (月), 论文: 120 = 10年
-    delta_t: int = 1            # 时间步长 (月)
-    T0: int = 24                # 竞争力约束窗口 (月), 论文: 24 = 2赛季
-    gamma: float = 0.99         # 月度折现因子 (论文公式 Eq.21)
-    
-    # =========================================================================
-    # 二、CVaR 风险参数 (论文 Eq.17-18, Section 5.4)
-    # =========================================================================
-    alpha: float = 0.95         # CVaR 置信水平 (95% 尾部风险)
-    eta: float = 0.25           # CVaR 风险预算 (占工资帽比例)
-    tau: float = 0.5            # 伤病严重性阈值 (CVaR 预算约束中使用)
-    
-    # =========================================================================
-    # 三、竞争力约束参数 (论文 Eq.2)
-    # =========================================================================
-    S_min: float = 0.48         # 最低竞争力阈值 (对应约 39-40 胜)
-    
-    # =========================================================================
-    # 四、胜场映射参数 (论文 Eq.3)
-    # Wins_t ≈ a0 + a1 * TS_adj,t
-    # =========================================================================
-    a0: float = -55.0           # 胜场映射截距
-    a1: float = 0.25            # 胜场映射斜率
-    # 校准说明: TS_adj ∈ [300, 500] 映射到 Wins ∈ [20, 70]
-    
-    # =========================================================================
-    # 五、市场饱和度参数 (论文 Eq.12)
-    # S_sat(Wins) = K / (1 + exp(-r * (Wins - W0)))
-    # =========================================================================
-    K: float = 1.0              # 饱和度最大值
-    r: float = 0.15             # 饱和度曲线斜率
-    W0: float = 41.0            # 饱和度曲线中心 (41 胜 = 联盟平均)
-    
-    # =========================================================================
-    # 六、化学反应参数 (论文 Eq.5, Eq.16)
-    # C_chem = 1 + gamma_1 * Streak + gamma_2 * ln(DaysStable + e)
-    # =========================================================================
-    gamma_1: float = 0.02       # 连胜效应系数
-    gamma_2: float = 0.05       # 稳定期效应系数
-    
-    # =========================================================================
-    # 七、教练/员工效应参数 (论文 Eq.7, Eq.19)
-    # E_effect = CoachScore * WinRate_recent + alpha_s * ln(E_staff)
-    # =========================================================================
-    coach_score: float = 1.0    # 教练评分 (0-2)
-    alpha_s: float = 0.1        # 员工投入系数
-    
-    # =========================================================================
-    # 八、伤病 DRO 参数 (论文 Eq.17)
-    # DRO_inj = exp(-kappa * L_inj)
-    # =========================================================================
-    kappa: float = 0.1          # 伤病损失指数
-    
-    # =========================================================================
-    # 九、财务约束参数 (论文 Section 5.5)
-    # =========================================================================
-    C_min: float = 10.0         # 最低流动性 (百万美元)
-    D_max: float = 500.0        # 最大债务限额 (百万美元)
-    psi_DSCR: float = 1.2       # 最低偿债覆盖率
-    r_debt: float = 0.05        # 年化债务利率
-    
-    # =========================================================================
-    # 十、薪资帽参数 (2025-26 赛季)
-    # =========================================================================
-    cap_2026: float = 140.588   # 2025-26 薪资帽 (百万美元)
-    luxury_threshold: float = 170.814  # 2025-26 奢侈税线 (百万美元)
-    apron_level: float = 250.0  # 围裙线 (硬上限) - 修改为2.5亿
-    cap_growth: float = 0.05    # 年均工资帽增长率
-    
-    # =========================================================================
-    # 十一、收入模型参数 (论文 Eq.8-11, Eq.21-23)
-    # =========================================================================
-    # 宏观经济乘数 (Eq.8)
-    baseline_di: float = 70000.0  # 基准可支配收入 (美元/年)
-    delta_alt: float = 0.1      # 替代运动竞争强度
-    
-    # 明星效应 (Eq.10)
-    beta_star: float = 5.0      # 明星收入系数 (百万美元)
-    B_ref: float = 100.0        # 参考品牌分
-    
-    # 门票收入基数
-    base_gate_revenue: float = 80.0   # 基础门票收入 (百万美元/年)
-    base_merch_revenue: float = 30.0  # 基础周边收入 (百万美元/年)
-    base_sponsor_per: float = 3.0     # 每个赞助商收入 (百万美元/年)
-    
-    # =========================================================================
-    # 十二、成本模型参数 (论文 Eq.24-26)
-    # =========================================================================
-    C_fixed: float = 50.0       # 固定运营成本 (百万美元/年)
-    
-    # 奢侈税参数
-    tax_rate_1: float = 1.5     # 第一档税率
-    tax_rate_2: float = 1.75    # 第二档税率
-    tax_rate_3: float = 2.5     # 第三档税率
-    tax_bracket_1: float = 5.0  # 第一档区间 (百万美元)
-    tax_bracket_2: float = 10.0 # 第二档区间
-    
-    # =========================================================================
-    # 十三、终值 DCF 参数 (论文 Eq.27)
-    # =========================================================================
-    r_WACC: float = 0.08        # 加权平均资本成本
-    g_growth: float = 0.03      # 终值增长率
-    
-    # =========================================================================
-    # 十四、阵容约束
-    # =========================================================================
-    roster_min: int = 13        # 最少阵容人数
-    roster_max: int = 18        # 最多阵容人数
-    
-    # =========================================================================
-    # 十五、初始状态参数
-    # =========================================================================
-    initial_cash: float = 50.0        # 初始现金 (百万美元)
-    initial_debt: float = 0.0         # 初始债务 (百万美元)
-    initial_days_stable: int = 90     # 初始稳定期 (天)
-    initial_streak: int = 3           # 初始连胜/连败
-    initial_win_rate: float = 0.6     # 初始近期胜率
-    initial_fan_satisfaction: float = 0.7   # 初始球迷满意度
-    initial_brand_value: float = 3000.0     # 初始品牌价值 (百万美元)
-    
-    # =========================================================================
-    # 十六、场景生成与求解器配置
-    # =========================================================================
-    n_scenarios: int = 100      # 场景数量 |Ω|
-    random_seed: int = 42       # 随机种子
-    
-    # 求解器配置
-    solver_backend: str = "HIGHS"  # 后端: HIGHS, ECOS, SCS, OSQP
-    solver_timeout: int = 3600     # 超时 (秒)
-    mip_gap: float = 0.01          # MIP 相对间隙
-    solver_use_gpu: bool = False   # 是否启用GPU加速 (仅SCS支持)
-    solver_gpu_id: int = 0         # GPU设备ID
-    
-    # Bundle Method 配置 (Eq.31-34)
-    bundle_max_iter: int = 100     # Bundle 最大迭代
-    bundle_tol: float = 1e-4       # 收敛容差
-    bundle_mu: float = 1.0         # 近端参数
-    bundle_size: int = 20          # 最大 Bundle 大小
-    
-    # Lagrangian 配置 (Eq.32)
-    lagrangian_max_iter: int = 50
-    lagrangian_step_init: float = 1.0
-    lagrangian_step_decay: float = 0.95
-    
-    # w* 网格搜索
-    w_grid_min: float = 0.0
-    w_grid_max: float = 1.0
-    w_grid_step: float = 0.1
-    
-    # =========================================================================
-    # 十七、DRO 模糊集参数 (论文 Eq.27, Eq.30)
-    # =========================================================================
-    rho_mu: float = 0.1         # 均值偏差半径
-    rho_sigma: float = 0.2      # 标准差偏差半径
-    
-    # =========================================================================
-    # 十八、PPS 权重 (论文 Eq.3)
-    # PPS = w_O*O + w_I*I + w_P*P + w_D*D + w_R*R + w_A*A + w_B*B
-    # =========================================================================
-    w_O: float = 0.25           # 进攻权重
-    w_I: float = 0.15           # 影响力权重
-    w_P: float = 0.15           # 潜力权重
-    w_D: float = 0.15           # 防守权重
-    w_R: float = 0.10           # 篮板权重
-    w_A: float = 0.10           # 助攻权重
-    w_B: float = 0.10           # 品牌权重
-    
-    # =========================================================================
-    # 十九、阵容文件路径 (可选，为空则使用模拟数据)
-    # =========================================================================
-    roster_file: Optional[str] = None  # CSV 文件路径，如 "data/nyk_roster_2026.csv"
-
-
-# 【创建用户配置实例】- 在这里修改参数
-USER_CONFIG = UserConfig()
+# 使用统一配置工厂
+from config_factory import UnifiedConfig, create_full_setup
 
 
 # =============================================================================
 # =========== 【系统实现】: 以下代码通常不需要修改 ==============================
 # =============================================================================
-
-def convert_config_to_params(config: UserConfig):
-    """将 UserConfig 转换为内部参数格式"""
-    from src.core.params import InputParameters, FixedParameters, ConfigurableParameters, InitialStateParameters
     
-    fixed = FixedParameters(
-        H=config.H,
-        delta_t=config.delta_t,
-        T0=config.T0,
-        alpha=config.alpha,
-        eta=config.eta,
-        S_min=config.S_min,
-        r_debt=config.r_debt,
-        min_dscr=config.psi_DSCR,
-        D_max=config.D_max,
-        roster_min=config.roster_min,
-        roster_max=config.roster_max,
-    )
-    
-    configurable = ConfigurableParameters(
-        a0=config.a0,
-        a1=config.a1,
-        chem_base=1.0,
-        chem_streak=config.gamma_1,
-        chem_stability=config.gamma_2,
-        coach_effect=config.coach_score,
-        sat_alpha=config.K,
-        sat_beta=config.r,
-        n_scenarios=config.n_scenarios,
-        random_seed=config.random_seed,
-        solver_backend=config.solver_backend,
-        solver_verbose=False,
-        solver_use_gpu=config.solver_use_gpu,
-        solver_gpu_id=config.solver_gpu_id,
-        solver_timeout=config.solver_timeout,
-        mip_gap=config.mip_gap,
-        bundle_max_iter=config.bundle_max_iter,
-        bundle_tol=config.bundle_tol,
-        bundle_mu=config.bundle_mu,
-        bundle_size=config.bundle_size,
-        lagrangian_max_iter=config.lagrangian_max_iter,
-        lagrangian_step_init=config.lagrangian_step_init,
-        lagrangian_step_decay=config.lagrangian_step_decay,
-        w_grid_min=config.w_grid_min,
-        w_grid_max=config.w_grid_max,
-        w_grid_step=config.w_grid_step,
-    )
-    
-    initial = InitialStateParameters(
-        initial_cash=config.initial_cash,
-        initial_debt=config.initial_debt,
-        cap_2026=config.cap_2026,
-        cap_growth=config.cap_growth,
-        roster_file=config.roster_file,
-        initial_fan_sat=config.initial_fan_satisfaction,
-        initial_brand=config.initial_brand_value,
-    )
-    
-    return InputParameters(fixed=fixed, configurable=configurable, initial=initial)
 
 
-def create_initial_state(config: UserConfig):
-    """创建初始状态 S_0"""
-    from src.core.state import State, PlayerState, ChemistryState, FinancialState, MarketState, UncertaintyEstimates
-    from src.core.types import Position
-    import pandas as pd
-    
-    # 加载阵容
-    if config.roster_file:
-        roster_path = Path(__file__).parent / config.roster_file
-        if roster_path.exists():
-            df = pd.read_csv(roster_path)
-            roster = {}
-            pos_map = {'PG': Position.PG, 'SG': Position.SG, 'SF': Position.SF, 'PF': Position.PF, 'C': Position.C}
-            for _, row in df.iterrows():
-                age = int(row['age'])
-                if age <= 23: potential = 1.3
-                elif age <= 26: potential = 1.1
-                elif age <= 29: potential = 0.9
-                else: potential = 0.7
-                
-                player = PlayerState(
-                    player_id=row['player_id'],
-                    name=row['name'],
-                    position=pos_map[row['position']],
-                    age=age,
-                    experience=max(1, age - 19),
-                    pps=float(row['pps']),
-                    potential=potential,
-                    durability=float(row['durability']),
-                    salary=float(row['salary_m']),
-                    remaining_years=3,
-                )
-                roster[player.player_id] = player
-        else:
-            print(f"警告: 阵容文件 {roster_path} 不存在，使用模拟数据")
-            from src.data.mock.players import generate_nyk_roster
-            roster_list = generate_nyk_roster(seed=config.random_seed)
-            roster = {p.player_id: p for p in roster_list}
-    else:
-        # 使用默认 CSV
-        default_csv = Path(__file__).parent / "data" / "nyk_roster_2026.csv"
-        if default_csv.exists():
-            df = pd.read_csv(default_csv)
-            roster = {}
-            pos_map = {'PG': Position.PG, 'SG': Position.SG, 'SF': Position.SF, 'PF': Position.PF, 'C': Position.C}
-            for _, row in df.iterrows():
-                age = int(row['age'])
-                if age <= 23: potential = 1.3
-                elif age <= 26: potential = 1.1
-                elif age <= 29: potential = 0.9
-                else: potential = 0.7
-                
-                player = PlayerState(
-                    player_id=row['player_id'],
-                    name=row['name'],
-                    position=pos_map[row['position']],
-                    age=age,
-                    experience=max(1, age - 19),
-                    pps=float(row['pps']),
-                    potential=potential,
-                    durability=float(row['durability']),
-                    salary=float(row['salary_m']),
-                    remaining_years=3,
-                )
-                roster[player.player_id] = player
-        else:
-            from src.data.mock.players import generate_nyk_roster
-            roster_list = generate_nyk_roster(seed=config.random_seed)
-            roster = {p.player_id: p for p in roster_list}
-    
-    return State(
-        t=0,
-        roster=roster,
-        chemistry=ChemistryState(
-            days_stable=config.initial_days_stable,
-            streak=config.initial_streak,
-            win_rate_recent=config.initial_win_rate,
-            roster_changes=0,
-        ),
-        finance=FinancialState(
-            cash=config.initial_cash,
-            debt=config.initial_debt,
-            cumulative_profit=0.0,
-            salary_cap=config.cap_2026,
-            luxury_tax_threshold=config.luxury_threshold,
-            apron=config.apron_level,
-        ),
-        market=MarketState(
-            tv_revenue=100.0,
-            fan_satisfaction=config.initial_fan_satisfaction,
-            market_saturation=0.6,
-            brand_value=config.initial_brand_value,
-        ),
-        uncertainty=UncertaintyEstimates(
-            mu_hat=np.zeros(10),
-            sigma_hat=np.ones(10) * 0.1,
-            rho_mu=np.ones(10) * config.rho_mu,
-            rho_sigma=np.ones(10) * config.rho_sigma,
-        ),
-    )
 
-
-def print_config_summary(config: UserConfig):
+def print_config_summary(config: UnifiedConfig):
     """打印配置摘要"""
     print("\n" + "=" * 70)
     print("  NYK-ADMS 用户配置参数汇总")
@@ -455,23 +108,30 @@ def print_config_summary(config: UserConfig):
     print("\n" + "=" * 70)
 
 
-def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = True, compact: bool = False):
-    """运行主优化"""
+def run_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = True, compact: bool = False):
+    """运行主优化 (重构版 - 使用统一工厂)"""
     import time
     import logging
     import sys
-    from src.engine import NYKADMSEngine, EngineConfig
-    from src.scenarios.generator import generate_scenarios
     from src.utils.compact_logger import CompactLogger
     
-    # 设置日志 - 使用 StreamHandler 确保实时输出
+    # 一站式创建所有组件
+    setup = create_full_setup(
+        config=config,
+        use_dro=True,
+        use_cvar=True,
+        verbose=verbose
+    )
+    
+    engine = setup['engine']
+    initial_state = setup['initial_state']
+    scenarios = setup['scenarios']
+    
+    # 设置日志
     logger = logging.getLogger('NYK-ADMS')
     logger.setLevel(logging.INFO)
-    
-    # 清除已有的 handlers
     logger.handlers.clear()
     
-    # 创建 handler，输出到 stdout
     handler = logging.StreamHandler(sys.stdout)
     handler.setLevel(logging.INFO)
     formatter = logging.Formatter('[%(asctime)s] %(message)s', datefmt='%H:%M:%S')
@@ -481,8 +141,10 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     # 紧凑日志器（如果启用）
     compact_logger = None
     if compact:
-        log_file = f"outputs/logs/compact_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-        compact_logger = CompactLogger(log_file)
+        log_dir = Path(__file__).parent.parent.parent / "outputs" / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_file = log_dir / f"compact_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+        compact_logger = CompactLogger(str(log_file))
         print(f"[INFO] 紧凑模式已启用，日志输出到: {log_file}")
     
     # 打印函数
@@ -494,36 +156,12 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     log("  NYK-ADMS 决策引擎 - 主优化")
     log("=" * 70)
     
-    # 转换配置
-    log("[INFO] 加载配置参数...")
-    params = convert_config_to_params(config)
-    
-    # 创建初始状态
-    log("[INFO] 创建初始状态 S_0...")
-    initial_state = create_initial_state(config)
     log(f"\n[1] 初始状态 S_0")
     log(f"    阵容人数: {len(initial_state.roster)}")
     log(f"    总薪资: ${initial_state.total_salary:.1f}M")
     log(f"    现金: ${initial_state.finance.cash:.1f}M")
     log(f"    债务: ${initial_state.finance.debt:.1f}M")
-    
-    # 创建引擎
-    log("[INFO] 初始化决策引擎...")
-    engine_config = EngineConfig(
-        use_dro=True,
-        use_cvar=True,
-        use_grid_search=True,
-        verbose=verbose,
-        save_history=True,
-    )
-    engine = NYKADMSEngine(engine_config)
-    engine.load_inputs(params)
-    
-    # 生成场景
     log(f"\n[2] 场景生成")
-    log(f"[INFO] 生成 {config.n_scenarios} 个场景...")
-    player_ids = list(initial_state.roster.keys())
-    scenarios = engine.generate_scenarios(player_ids, seed=config.random_seed)
     log(f"    生成 {scenarios.size} 个场景")
     
     # 运行优化
@@ -974,7 +612,7 @@ def run_optimization(config: UserConfig, n_months: int = 12, verbose: bool = Tru
     return results
 
 
-def run_baseline_comparison(config: UserConfig, n_months: int = 12):
+def run_baseline_comparison(config: UnifiedConfig, n_months: int = 12):
     """运行基线对比"""
     from src.scenarios.generator import generate_scenarios
     from src.baselines.comparison import run_baseline_comparison as _run_comparison
@@ -983,19 +621,11 @@ def run_baseline_comparison(config: UserConfig, n_months: int = 12):
     print("  NYK-ADMS 基线对比实验")
     print("=" * 70)
     
-    # 转换配置
-    params = convert_config_to_params(config)
-    
-    # 创建初始状态
-    initial_state = create_initial_state(config)
-    
-    # 生成场景
-    player_ids = list(initial_state.roster.keys())
-    scenarios = generate_scenarios(
-        n_scenarios=config.n_scenarios,
-        player_ids=player_ids,
-        seed=config.random_seed,
-    )
+    # 使用统一工厂创建组件
+    setup = create_full_setup(config)
+    initial_state = setup['initial_state']
+    scenarios = setup['scenarios']
+    params = setup['params']
     
     # 运行对比
     result = _run_comparison(
@@ -1009,7 +639,7 @@ def run_baseline_comparison(config: UserConfig, n_months: int = 12):
     return result
 
 
-def run_demo(config: UserConfig):
+def run_demo(config: UnifiedConfig):
     """运行演示模式（不调用优化器，仅展示计算过程）"""
     from src.models.performance import (
         compute_ts_raw, compute_chemistry, compute_injury_dro,
@@ -1022,8 +652,9 @@ def run_demo(config: UserConfig):
     print("  NYK-ADMS 决策引擎 - 演示模式")
     print("=" * 70)
     
-    # 创建初始状态
-    state = create_initial_state(config)
+    # 使用统一工厂创建初始状态
+    setup = create_full_setup(config)
+    state = setup['initial_state']
     
     print(f"\n[1] 阵容信息")
     print("-" * 70)
@@ -1180,8 +811,8 @@ def main():
     
     args = parser.parse_args()
     
-    # 使用用户配置
-    config = USER_CONFIG
+    # 加载统一配置
+    config = UnifiedConfig.from_csv(PROJECT_ROOT / 'data' / 'params.csv')
     
     # 快速模式：3个w值（0, 0.5, 1），10个场景，保证1分钟内完成
     if args.fast:
@@ -1208,7 +839,7 @@ def main():
         
         # 生成图表
         from src.utils.plot_results import generate_plots_for_results
-        output_dir = "outputs/plots/question_1"
+        output_dir = Path(__file__).parent.parent.parent / "outputs" / "plots" / "question_1"
         plots = generate_plots_for_results(results, output_dir, "Q1 (Base Optimization)")
         print(f"\n图表已保存到: {output_dir}")
         for name, path in plots.items():

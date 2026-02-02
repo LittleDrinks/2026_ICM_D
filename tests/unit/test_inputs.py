@@ -442,8 +442,6 @@ class TestTableA1Parameters:
         assert hasattr(params.initial, 'cap_2026')
         assert params.initial.cap_2026 > 0
         
-        assert hasattr(params.initial, 'cap_growth')
-        
         # 市场参数
         assert hasattr(params.initial, 'initial_fan_sat')
         assert 0 <= params.initial.initial_fan_sat <= 1

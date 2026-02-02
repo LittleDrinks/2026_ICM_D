@@ -362,7 +362,7 @@ TABLE_A1_CONFIGURABLE_PARAMS = [
 ]
 
 TABLE_A1_INITIAL_PARAMS = [
-    'initial_cash', 'initial_debt', 'cap_2026', 'cap_growth',
+    'initial_cash', 'initial_debt', 'cap_2026',
     'roster_file', 'initial_fan_sat', 'initial_brand'
 ]
 

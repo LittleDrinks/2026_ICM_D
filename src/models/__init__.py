@@ -35,7 +35,6 @@ from .performance import (
 from .dynamics import (
     update_cash,
     update_debt,
-    update_salary_cap,
     update_days_stable,
     update_streak,
     update_pps,

@@ -18,7 +18,6 @@ from src.models.dynamics.player import (
 from src.models.dynamics.financial import (
     update_cash,
     update_debt,
-    update_salary_cap,
 )
 
 from src.models.dynamics.team import (
@@ -37,7 +36,6 @@ __all__ = [
     # Financial
     "update_cash",
     "update_debt",
-    "update_salary_cap",
     # Team
     "update_days_stable",
     "update_streak",
