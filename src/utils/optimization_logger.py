@@ -262,15 +262,96 @@ class OptimizationLogger:
         y_ext: int,
         n_min: int,
     ):
-        """决策变量"""
+        """决策变量（含业务含义解释）"""
+        # y_star 解释：0=不引进明星，1=引进明星
+        y_star_text = "引进" if y_star > 0.5 else "不引进"
+        
         msg = (
             f"[{self._timestamp()}] 【决策变量】 "
             f"票务(p_reg={p_reg:.2f} d_sea={d_sea:.2f} m_prem={m_prem:.2f}) | "
             f"商品(p_merc={p_merc:.2f} n_spon={n_spon} r_stream={r_stream:.2f}) | "
             f"场馆(n_ads={n_ads} b_maint={b_maint:.2f}) | "
-            f"引援(y_star={y_star:.0f} r_rookie={r_rookie:.2f} n_st={n_st}) | "
+            f"引援(y_star={y_star:.0f}[{y_star_text}] r_rookie={r_rookie:.2f} n_st={n_st}) | "
             f"合同(y_ext={y_ext} n_min={n_min})\n"
         )
+        self._write(msg)
+    
+    def decision_explained(
+        self,
+        decision: Any,
+    ):
+        """
+        输出决策变量及其业务含义解释
+        
+        Args:
+            decision: Decision 对象
+        """
+        d = decision
+        
+        # 提取决策值
+        p_reg = d.ticketing.p_reg
+        d_sea = d.ticketing.d_sea
+        m_prem = d.ticketing.m_prem
+        p_merc = d.merch.p_merc
+        n_spon = d.merch.n_spon
+        r_stream = d.merch.r_stream
+        n_ads = d.venue.n_ads
+        b_maint = d.venue.b_maint
+        y_star = 1.0 if d.acquisition.y_star else 0.0
+        r_rookie = d.acquisition.r_rookie
+        n_st = d.trade.n_st
+        y_ext = d.contract.y_ext
+        n_min = d.contract.n_min
+        
+        msg = f"[{self._timestamp()}] 【决策变量详解】\n"
+        
+        # 票务策略解释
+        if p_reg >= 1.3:
+            msg += f"[{self._timestamp()}]   票务: 高价策略 p_reg={p_reg:.2f} (涨价{(p_reg-1)*100:.0f}%，市场火爆)\n"
+        elif p_reg >= 1.1:
+            msg += f"[{self._timestamp()}]   票务: 温和提价 p_reg={p_reg:.2f} (涨价{(p_reg-1)*100:.0f}%)\n"
+        elif p_reg <= 0.9:
+            msg += f"[{self._timestamp()}]   票务: 促销降价 p_reg={p_reg:.2f} (降价{(1-p_reg)*100:.0f}%)\n"
+        else:
+            msg += f"[{self._timestamp()}]   票务: 维持定价 p_reg={p_reg:.2f}\n"
+        
+        # 引援决策解释 (y_star 的业务逻辑)
+        if y_star >= 0.5:
+            msg += f"[{self._timestamp()}]   引援: y_star=1 → 本期引进明星球员\n"
+            msg += f"[{self._timestamp()}]         (决策逻辑: 阵容需要提升或有薪资空间)\n"
+        else:
+            msg += f"[{self._timestamp()}]   引援: y_star=0 → 本期不引进明星\n"
+            msg += f"[{self._timestamp()}]         (决策逻辑: 薪资紧张或阵容已足够竞争)\n"
+        
+        # 新秀投入解释
+        if r_rookie >= 0.5:
+            msg += f"[{self._timestamp()}]   新秀: r_rookie={r_rookie:.2f} → 加大新秀培养 ({r_rookie*100:.0f}%资源)\n"
+        elif r_rookie >= 0.2:
+            msg += f"[{self._timestamp()}]   新秀: r_rookie={r_rookie:.2f} → 适度投入新秀培养\n"
+        else:
+            msg += f"[{self._timestamp()}]   新秀: r_rookie={r_rookie:.2f} → 重点押注现役阵容\n"
+        
+        # 交易策略解释
+        if n_st >= 2:
+            msg += f"[{self._timestamp()}]   交易: n_st={n_st} → 积极交易调整阵容\n"
+        elif n_st >= 1:
+            msg += f"[{self._timestamp()}]   交易: n_st={n_st} → 小幅微调阵容\n"
+        else:
+            msg += f"[{self._timestamp()}]   交易: n_st={n_st} → 保持阵容稳定不交易\n"
+        
+        # 合同策略解释
+        if y_ext >= 2:
+            msg += f"[{self._timestamp()}]   续约: y_ext={y_ext} → 积极锁定核心球员\n"
+        elif y_ext >= 1:
+            msg += f"[{self._timestamp()}]   续约: y_ext={y_ext} → 选择性续约\n"
+        else:
+            msg += f"[{self._timestamp()}]   续约: y_ext={y_ext} → 本期无续约\n"
+        
+        if n_min >= 3:
+            msg += f"[{self._timestamp()}]   底薪: n_min={n_min} → 大量补充轮换深度\n"
+        elif n_min >= 1:
+            msg += f"[{self._timestamp()}]   底薪: n_min={n_min} → 少量填充阵容\n"
+        
         self._write(msg)
     
     def result(self, is_feasible: bool, is_best: bool = False):

@@ -60,7 +60,7 @@ class InjuryAnalysisConfig:
     # =========================================================================
     roster_file: str = "data/nyk_roster_2026.csv"
     params_file: str = "data/params.csv"
-    demo_dir: str = "data/demo"
+    sample_dir: str = "data/demo"  # 示例数据目录（兼容旧名称）
     
     # =========================================================================
     # 二、输出路径
@@ -594,13 +594,13 @@ def save_results(
     
     # 保存 JSON
     if config.save_json:
-        json_path = output_dir / f"injury_optimizer_{player_id}_{timestamp}.json"
+        json_path = output_dir / f"T5_injury_optimizer_{player_id}_{timestamp}.json"
         with open(json_path, 'w', encoding='utf-8') as f:
             json.dump(results, f, indent=2, ensure_ascii=False, default=str)
     
     # 保存 Markdown 报告
     if report:
-        md_path = output_dir / f"injury_optimizer_{player_id}_{timestamp}.md"
+        md_path = output_dir / f"T5_injury_analysis_{player_id}.md"
         with open(md_path, 'w', encoding='utf-8') as f:
             f.write(report)
 
@@ -805,7 +805,7 @@ def main():
     from src.utils.optimization_logger import OptimizationLogger
     logger = OptimizationLogger(
         log_dir=str(PROJECT_ROOT / config.output_dir).replace('reports', 'logs'),
-        prefix='injury',
+        prefix='T5_injury',
         console=False,
         file=True,
     )

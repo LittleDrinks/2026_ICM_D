@@ -118,7 +118,7 @@ def run_media_optimization(
     # 创建日志器
     logger = OptimizationLogger(
         log_dir=str(project_root / 'outputs' / 'logs'),
-        prefix='media_strategy',
+        prefix='T4_media_strategy',
         console=True,
         file=True,
     )
@@ -642,7 +642,7 @@ def generate_report(
 *本报告由 NYK-ADMS Task 4 模块自动生成，基于真实优化器运行结果*
 """
     
-    report_path = output_dir / 'reports' / 'media_strategy_summary.md'
+    report_path = output_dir / 'reports' / 'T4_media_strategy_summary.md'
     report_path.parent.mkdir(parents=True, exist_ok=True)
     with open(report_path, 'w', encoding='utf-8') as f:
         f.write(report_content)

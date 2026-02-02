@@ -284,7 +284,7 @@ def generate_comparison_report(
     
     T3.tex 要求输出 Δx* 分解
     """
-    report_path = output_dir / 'reports' / 'expansion_comparison_report.md'
+    report_path = output_dir / 'reports' / 'T3_expansion_comparison_report.md'
     report_path.parent.mkdir(parents=True, exist_ok=True)
     
     lines = []
@@ -360,7 +360,7 @@ def run_expansion_optimization(config: UnifiedConfig, n_months: int = 12, verbos
     # 创建日志器
     logger = OptimizationLogger(
         log_dir=str(PROJECT_ROOT / 'outputs' / 'logs'),
-        prefix='expansion',
+        prefix='T3_expansion',
         console=False,
         file=True,
     )
@@ -408,7 +408,7 @@ def run_expansion_optimization(config: UnifiedConfig, n_months: int = 12, verbos
     generate_comparison_report(baseline, scenarios, output_dir)
     
     # 控制台: 完成
-    report_path = output_dir / 'reports' / 'expansion_comparison_report.md'
+    report_path = output_dir / 'reports' / 'T3_expansion_comparison_report.md'
     print(f"[完成] 扩军模拟 -> 报告: {report_path}")
     
     logger.section("扩军模拟完成")

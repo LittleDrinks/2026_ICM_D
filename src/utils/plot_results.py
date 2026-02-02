@@ -278,7 +278,7 @@ def generate_markdown_report(all_plots: Dict[str, Dict[str, str]], output_path: 
     # Q1
     if 'Q1' in all_plots:
         lines.extend([
-            "## Problem 1: 基础决策优化",
+            "## T1: 基础决策优化",
             "",
             "**目标**: 最大化 10 年期望利润 + 终值，满足竞争力约束 (S_min=0.48)",
             "",
@@ -307,7 +307,7 @@ def generate_markdown_report(all_plots: Dict[str, Dict[str, str]], output_path: 
     # Q2
     if 'Q2' in all_plots:
         lines.extend([
-            "## Problem 2: 球员获取策略",
+            "## T2: 球员获取策略",
             "",
             "**目标**: 优化引援、交易、续约决策",
             "",
@@ -334,7 +334,7 @@ def generate_markdown_report(all_plots: Dict[str, Dict[str, str]], output_path: 
     # Q3
     if 'Q3' in all_plots:
         lines.extend([
-            "## Problem 3: 扩军影响",
+            "## T3: 扩军影响",
             "",
             "**目标**: 模拟 NBA 扩军 (30→32队) 对尼克斯的影响",
             "",

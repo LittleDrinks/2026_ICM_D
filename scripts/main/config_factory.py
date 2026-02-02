@@ -330,12 +330,12 @@ def create_input_parameters(config: UnifiedConfig, expansion_params: Optional[Ex
     )
 
 
-def create_initial_state(config: UnifiedConfig, demo_data_path: Optional[str] = None) -> State:
+def create_initial_state(config: UnifiedConfig, sample_data_path: Optional[str] = None) -> State:
     """创建初始状态S_0
     
     Args:
         config: 统一配置
-        demo_data_path: demo 数据目录路径（可选），用于加载 macro.csv 等真实数据
+        sample_data_path: 示例数据目录路径（可选），用于加载 macro.csv 等真实数据
     """
     
     # 加载阵容
@@ -410,13 +410,13 @@ def create_initial_state(config: UnifiedConfig, demo_data_path: Optional[str] = 
     alt_sports_attn = 0.10
     tv_revenue_from_macro = None
     
-    # 尝试从 demo 数据目录加载
-    if demo_data_path:
-        demo_path = Path(demo_data_path)
+    # 尝试从示例数据目录加载
+    if sample_data_path:
+        sample_path = Path(sample_data_path)
     else:
-        demo_path = PROJECT_ROOT / "data" / "demo"
+        sample_path = PROJECT_ROOT / "data" / "demo"
     
-    macro_csv = demo_path / "macro.csv"
+    macro_csv = sample_path / "macro.csv"
     if macro_csv.exists():
         try:
             macro_df = pd.read_csv(macro_csv)

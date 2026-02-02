@@ -10,8 +10,7 @@ NYK-ADMS 决策引擎 - 统一入口
     conda activate mcm
     python run_engine.py                    # 运行完整优化
     python run_engine.py --months 12        # 指定运行月数
-    python run_engine.py --compare          # 运行基线对比
-    python run_engine.py --demo             # 仅演示输出
+    python run_engine.py --fast             # 快速模式
 
 作者: NYK-ADMS Team
 日期: 2026-02
@@ -111,39 +110,33 @@ def print_config_summary(config: UnifiedConfig):
 def run_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = True):
     """运行主优化 (重构版 - 使用统一工厂)"""
     import time
-    import logging
-    import sys
-    from src.utils.compact_logger import CompactLogger
+    from src.utils.optimization_logger import OptimizationLogger
     
     # 一站式创建所有组件
     setup = create_full_setup(
         config=config,
         use_dro=True,
         use_cvar=True,
-        verbose=verbose
+        verbose=False  # 内部不输出，统一由 logger 控制
     )
     
     engine = setup['engine']
     initial_state = setup['initial_state']
     scenarios = setup['scenarios']
     
-    # 设置日志
-    logger = logging.getLogger('NYK-ADMS')
-    logger.setLevel(logging.INFO)
-    logger.handlers.clear()
-    
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setLevel(logging.INFO)
-    formatter = logging.Formatter('[%(asctime)s] %(message)s', datefmt='%H:%M:%S')
-    handler.setFormatter(formatter)
-    logger.addHandler(handler)
-    
-    # 紧凑日志器
+    # 创建统一日志器
     log_dir = Path(__file__).parent.parent.parent / "outputs" / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = log_dir / f"compact_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-    compact_logger = CompactLogger(str(log_file))
-    print(f"[NYK-ADMS] 日志到: {log_file}")
+    logger = OptimizationLogger(
+        log_dir=str(log_dir),
+        prefix='T1_engine',
+        console=False,  # 求解过程不输出到控制台
+        file=True,
+    )
+    
+    # 控制台：开始 + 日志位置
+    print(f"[开始] 决策引擎优化 ({n_months}个月)")
+    if logger.log_path:
+        print(f"[日志] {logger.log_path}")
     
     # 使用自定义循环以显示进度
     results = []
@@ -161,7 +154,7 @@ def run_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = 
         month_start = time.time()
         
         # 月份分隔符
-        compact_logger.month_separator(t+1, n_months)
+        logger.month_start(t+1, n_months)
         
         try:
             # ===== [步骤1] 计算约束相关指标 =====
@@ -182,92 +175,92 @@ def run_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = 
             
             # ===== [步骤2] 开始网格搜索求解 =====
             n_w_points = int((config.w_grid_max - config.w_grid_min) / config.w_grid_step) + 1
-            compact_logger.grid_search_header({
-                'w_min': config.w_grid_min,
-                'w_max': config.w_grid_max,
-                'step': config.w_grid_step,
-                'n_points': n_w_points,
-                's_min': config.S_min,
-            })
+            logger.grid_search_header(
+                w_min=config.w_grid_min,
+                w_max=config.w_grid_max,
+                step=config.w_grid_step,
+                n_points=n_w_points,
+                s_min=config.S_min,
+            )
             
             # 创建回调函数用于记录每个w值
             def grid_callback(metrics):
-                compact_logger.grid_point(metrics['w'], metrics['i'] + 1, metrics['n_total'])
+                logger.grid_point(metrics['w'], metrics['i'] + 1, metrics['n_total'])
                 
                 # 目标函数
-                compact_logger.objective_compact({
-                    'w': metrics['w'],
-                    'e_profit': metrics['result'].expected_profit,
-                    'cvar': metrics['result'].cvar_profit,
-                    'worst': metrics['result'].worst_case_profit,
-                    'objective': metrics['result'].objective_value,
-                })
+                logger.objective(
+                    w=metrics['w'],
+                    e_profit=metrics['result'].expected_profit,
+                    cvar=metrics['result'].cvar_profit,
+                    worst=metrics['result'].worst_case_profit,
+                    objective=metrics['result'].objective_value,
+                )
                 
                 # 绩效模型
-                compact_logger.performance_compact({
-                    'ts_raw': metrics['ts_raw'],
-                    'c_chem': metrics['c_chem'],
-                    'streak': state.chemistry.streak,
-                    'days': state.chemistry.days_stable,
-                    'wr': state.chemistry.win_rate_recent,
-                    'dro_inj': metrics['dro_inj'],
-                    'e_effect': metrics['e_effect'],
-                    'coach': config.coach_score,
-                    'ts_adj': metrics['ts_adj'],
-                    'wins': metrics['wins'],
-                    's_sat': metrics['s_sat'],
-                })
+                logger.performance(
+                    ts_raw=metrics['ts_raw'],
+                    c_chem=metrics['c_chem'],
+                    streak=state.chemistry.streak,
+                    days=state.chemistry.days_stable,
+                    wr=state.chemistry.win_rate_recent,
+                    dro_inj=metrics['dro_inj'],
+                    e_effect=metrics['e_effect'],
+                    coach=config.coach_score,
+                    ts_adj=metrics['ts_adj'],
+                    wins=metrics['wins'],
+                    s_sat=metrics['s_sat'],
+                )
                 
                 # 财务模型
-                compact_logger.finance_compact({
-                    'revenue': metrics['revenue'],
-                    'cost': metrics['cost'],
-                    'profit': metrics['profit'],
-                    'e_profit': metrics['result'].expected_profit,
-                    'cvar': metrics['result'].cvar_profit,
-                })
+                logger.finance(
+                    revenue=metrics['revenue'],
+                    cost=metrics['cost'],
+                    profit=metrics['profit'],
+                    e_profit=metrics['result'].expected_profit,
+                    cvar=metrics['result'].cvar_profit,
+                )
                 
                 # 约束检查
-                compact_logger.constraints_compact({
-                    'comp': metrics['constraint_comp'],
-                    's_sat': metrics['s_sat'],
-                    's_min': metrics['s_min'],
-                    'salary': metrics['constraint_cap'],
-                    'total_salary': metrics['total_salary'],
-                    'cap': metrics['hard_cap'],
-                    'roster': metrics['constraint_roster'],
-                    'roster_size': metrics['roster_size'],
-                    'min_roster': metrics['roster_min'],
-                    'max_roster': metrics['roster_max'],
-                    'cash': metrics['constraint_cash'],
-                    'current_cash': metrics['current_cash'],
-                    'min_cash': metrics['c_min'],
-                    'debt': metrics['constraint_debt'],
-                    'current_debt': metrics['current_debt'],
-                    'max_debt': metrics['d_max'],
-                    'all_satisfied': metrics['all_constraints_met'],
-                })
+                logger.constraints(
+                    comp=metrics['constraint_comp'],
+                    s_sat=metrics['s_sat'],
+                    s_min=metrics['s_min'],
+                    salary=metrics['constraint_cap'],
+                    total_salary=metrics['total_salary'],
+                    cap=metrics['hard_cap'],
+                    roster=metrics['constraint_roster'],
+                    roster_size=metrics['roster_size'],
+                    min_roster=metrics['roster_min'],
+                    max_roster=metrics['roster_max'],
+                    cash=metrics['constraint_cash'],
+                    current_cash=metrics['current_cash'],
+                    min_cash=metrics['c_min'],
+                    debt=metrics['constraint_debt'],
+                    current_debt=metrics['current_debt'],
+                    max_debt=metrics['d_max'],
+                    all_satisfied=metrics['all_constraints_met'],
+                )
                 
-                # 决策变量
+                # 决策变量（含业务解释）
                 d = metrics['result'].decision
-                compact_logger.decision_compact({
-                    'p_reg': d.ticketing.p_reg,
-                    'd_sea': d.ticketing.d_sea,
-                    'm_prem': d.ticketing.m_prem,
-                    'p_merc': d.merch.p_merc,
-                    'n_spon': d.merch.n_spon,
-                    'r_stream': d.merch.r_stream,
-                    'n_ads': d.venue.n_ads,
-                    'b_maint': d.venue.b_maint,
-                    'y_star': 1.0 if d.acquisition.y_star else 0.0,
-                    'r_rookie': d.acquisition.r_rookie,
-                    'n_st': d.trade.n_st,
-                    'y_ext': d.contract.y_ext,
-                    'n_min': d.contract.n_min,
-                })
+                logger.decision(
+                    p_reg=d.ticketing.p_reg,
+                    d_sea=d.ticketing.d_sea,
+                    m_prem=d.ticketing.m_prem,
+                    p_merc=d.merch.p_merc,
+                    n_spon=d.merch.n_spon,
+                    r_stream=d.merch.r_stream,
+                    n_ads=d.venue.n_ads,
+                    b_maint=d.venue.b_maint,
+                    y_star=1.0 if d.acquisition.y_star else 0.0,
+                    r_rookie=d.acquisition.r_rookie,
+                    n_st=d.trade.n_st,
+                    y_ext=d.contract.y_ext,
+                    n_min=d.contract.n_min,
+                )
                 
                 # 结果状态
-                compact_logger.result_status(is_best=metrics['is_new_best'], is_feasible=metrics['is_feasible'])
+                logger.result(is_best=metrics['is_new_best'], is_feasible=metrics['is_feasible'])
             
             # 网格搜索 w
             result = engine.solve(state, w=None, callback=grid_callback)  # 网格搜索
@@ -281,16 +274,16 @@ def run_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = 
             d = result.decision
             
             # 输出月度最优决策总结
-            compact_logger.best_w_summary({
-                'w_star': engine.w_star,
-                'objective': result.objective_value,
-                'e_profit': result.expected_profit,
-                'cvar': result.cvar_profit,
-                'worst': result.worst_case_profit,
-                'ts_adj': ts_adj,
-                'wins': wins,
-                's_sat': comp,
-                'decision': {
+            logger.best_decision_summary(
+                w_star=engine.w_star,
+                objective=result.objective_value,
+                e_profit=result.expected_profit,
+                cvar=result.cvar_profit,
+                worst=result.worst_case_profit,
+                ts_adj=ts_adj,
+                wins=wins,
+                s_sat=comp,
+                decision={
                     'p_reg': d.ticketing.p_reg,
                     'd_sea': d.ticketing.d_sea,
                     'm_prem': d.ticketing.m_prem,
@@ -305,7 +298,7 @@ def run_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = 
                     'y_ext': d.contract.y_ext,
                     'n_min': d.contract.n_min,
                 }
-            })
+            )
             
 
             
@@ -334,44 +327,47 @@ def run_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = 
             d_wr = (new_state.chemistry.win_rate_recent - old_wr) * 100
             
             # 输出状态转移
-            compact_logger.state_transition({
-                'old_cash': old_cash,
-                'new_cash': new_state.finance.cash,
-                'd_cash': d_cash,
-                'old_debt': old_debt,
-                'new_debt': new_state.finance.debt,
-                'd_debt': d_debt,
-                'old_roster': old_roster,
-                'new_roster': len(new_state.roster),
-                'd_roster': d_roster,
-                'old_salary': old_salary,
-                'new_salary': new_state.total_salary,
-                'd_salary': d_salary,
-                'old_streak': old_streak,
-                'new_streak': new_state.chemistry.streak,
-                'd_streak': d_streak,
-                'old_days': old_days,
-                'new_days': new_state.chemistry.days_stable,
-                'd_days': d_days,
-                'old_wr': old_wr,
-                'new_wr': new_state.chemistry.win_rate_recent,
-                'd_wr': d_wr,
-            })
+            logger.state_transition(
+                old_cash=old_cash,
+                new_cash=new_state.finance.cash,
+                d_cash=d_cash,
+                old_debt=old_debt,
+                new_debt=new_state.finance.debt,
+                d_debt=d_debt,
+                old_roster=old_roster,
+                new_roster=len(new_state.roster),
+                d_roster=d_roster,
+                old_salary=old_salary,
+                new_salary=new_state.total_salary,
+                d_salary=d_salary,
+                old_streak=old_streak,
+                new_streak=new_state.chemistry.streak,
+                d_streak=d_streak,
+                old_days=old_days,
+                new_days=new_state.chemistry.days_stable,
+                d_days=d_days,
+                old_wr=old_wr,
+                new_wr=new_state.chemistry.win_rate_recent,
+                d_wr=d_wr,
+            )
             
             state = new_state
             
         except Exception as e:
             month_time = time.time() - month_start
-            log(f"  -> 错误: {e}, 耗时={month_time:.1f}s")
+            logger.error(f"月 {t+1}: {e}, 耗时={month_time:.1f}s")
             import traceback
             traceback.print_exc()
             break
     
     total_time = time.time() - total_start
-    log(f"\n[INFO] 优化完成，总耗时: {total_time:.1f}s")
+    logger.info(f"优化完成，总耗时: {total_time:.1f}s")
     
     # 关闭日志器
-    compact_logger.close()
+    logger.close()
+    
+    # 控制台：完成
+    print(f"[完成] 决策引擎优化 ({total_time:.1f}s)")
     
     return results
 
@@ -380,10 +376,23 @@ def run_baseline_comparison(config: UnifiedConfig, n_months: int = 12):
     """运行基线对比"""
     from src.scenarios.generator import generate_scenarios
     from src.baselines.comparison import run_baseline_comparison as _run_comparison
+    from src.utils.optimization_logger import OptimizationLogger
     
-    print("\n" + "=" * 70)
-    print("  NYK-ADMS 基线对比实验")
-    print("=" * 70)
+    # 创建日志器
+    log_dir = Path(__file__).parent.parent.parent / "outputs" / "logs"
+    logger = OptimizationLogger(
+        log_dir=str(log_dir),
+        prefix='baseline',
+        console=False,
+        file=True,
+    )
+    
+    # 控制台：开始
+    print("[开始] 基线对比实验")
+    if logger.log_path:
+        print(f"[日志] {logger.log_path}")
+    
+    logger.info("NYK-ADMS 基线对比实验")
     
     # 使用统一工厂创建组件
     setup = create_full_setup(config)
@@ -400,21 +409,39 @@ def run_baseline_comparison(config: UnifiedConfig, n_months: int = 12):
         verbose=True,
     )
     
+    # 控制台：完成
+    print("[完成] 基线对比实验")
+    logger.close()
+    
     return result
 
 
 def run_demo(config: UnifiedConfig):
     """运行演示模式（不调用优化器，仅展示计算过程）"""
+    raise NotImplementedError("不应该使用演示")
     from src.models.performance import (
         compute_ts_raw, compute_chemistry, compute_injury_dro,
         compute_staff_effect, compute_ts_adj, wins_from_strength, compute_competitiveness
     )
     from src.models.finance import compute_total_revenue, compute_total_cost
     from src.core.types import Decision
+    from src.utils.optimization_logger import OptimizationLogger
     
-    print("\n" + "=" * 70)
-    print("  NYK-ADMS 决策引擎 - 演示模式")
-    print("=" * 70)
+    # 创建日志器
+    log_dir = Path(__file__).parent.parent.parent / "outputs" / "logs"
+    logger = OptimizationLogger(
+        log_dir=str(log_dir),
+        prefix='demo',
+        console=False,
+        file=True,
+    )
+    
+    # 控制台：开始
+    print("[开始] 演示模式")
+    if logger.log_path:
+        print(f"[日志] {logger.log_path}")
+    
+    logger.info("NYK-ADMS 决策引擎 - 演示模式")
     
     # 使用统一工厂创建初始状态
     setup = create_full_setup(config)
@@ -527,9 +554,12 @@ def run_demo(config: UnifiedConfig):
     print(f"      - 偿债覆盖率: DSCR ≥ {config.psi_DSCR}")
     print(f"      - 工资帽: 软帽 ${config.cap_2026}M, 奢侈税 ${config.luxury_threshold}M")
     
-    print("\n" + "=" * 70)
-    print("  演示完成！")
-    print("=" * 70)
+    # 同时记录到日志
+    logger.info("演示模式完成 - 详细输出已显示在控制台")
+    logger.close()
+    
+    # 控制台：完成
+    print("[完成] 演示模式")
 
 
 def main():
@@ -581,20 +611,22 @@ def main():
     if args.step is not None:
         config.w_grid_step = args.step
     
-    print(f"[NYK-ADMS] 开始求解: {args.months} 个月规划期")
-    
     try:
         results = run_optimization(config, n_months=args.months, verbose=True)
         
         # 生成图表
-        from src.utils.plot_results import generate_plots_for_results
+        from src.utils.plot_results import generate_plots_for_results, generate_markdown_report
         output_dir = Path(__file__).parent.parent.parent / "outputs" / "plots" / "question_1"
-        plots = generate_plots_for_results(results, output_dir, "Q1 (Base Optimization)")
+        plots = generate_plots_for_results(results, output_dir, "T1 (Base Optimization)")
         
-        print("[NYK-ADMS] 求解完成")
+        # 生成 T1 报告
+        all_plots = {'Q1': plots} # 保持键为 Q1 以兼容 plot_results.py 的逻辑，或者我去修改 plot_results.py
+        report_path = Path(__file__).parent.parent.parent / "outputs" / "reports" / "T1_optimization_report.md"
+        generate_markdown_report(all_plots, str(report_path))
+        print(f"[报告] {report_path}")
         
     except Exception as e:
-        print(f"[NYK-ADMS] 错误: {e}")
+        print(f"[错误] {e}")
         import traceback
         traceback.print_exc()
         sys.exit(1)

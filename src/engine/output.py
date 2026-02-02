@@ -479,7 +479,7 @@ class Year1ActionPlan:
 # @var: StrategyReportMarkdown (str) - Markdown 报告内容
 def format_report(
     results: List[SolverResult],
-    title: str = "NYK-ADMS 优化报告",
+    title: str = "NYK-ADMS T1 优化报告",
 ) -> str:
     """
     格式化求解结果报告

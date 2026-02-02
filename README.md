@@ -56,36 +56,33 @@ main/
 
 ## 快速开始
 
-**环境准备：**
-
 ```bash
 # 激活conda环境
 conda activate mcm
 
-# 问题1: 基础优化模型 (RH-SMIP)
-python scripts/main/run_engine.py --fast           # 快速模式，用于调参
-python scripts/main/run_engine.py --months 12      # 完整年度分析
+# 问题1: 基础优化模型 (RH-SMIP) - 完整12个月优化
+python scripts/main/run_engine.py --months 12 --scenarios 100
 
-# 问题2: 球员获取策略 
-python scripts/main/run_acquisition.py --demo      # 使用demo数据
+# 问题2: 球员获取策略 - 完整12个月分析
+python scripts/main/run_acquisition.py --months 12 --verbose
 
-# 问题3: NBA扩军影响分析
-python scripts/main/run_expansion.py --scenarios light
+# 问题3: NBA扩军影响分析 - 运行所有场景对比
+python scripts/main/run_expansion.py --months 12 --scenario ALL
 
-# 问题4: 媒体策略优化
-python scripts/main/run_media_strategy.py --demo   
+# 问题4: 媒体策略优化 - 完整12个月分析
+python scripts/main/run_media_strategy.py --months 12 --verbose
 
-# 问题5: 球员伤病影响量化
+# 问题5: 球员伤病影响量化 - 分析P01所有伤病等级
 python scripts/main/run_injury.py --player P01 --all --report
 ```
 
-**命令行参数：**
+**通用命令行参数：**
 
 | 参数            | 简写   | 说明                               | 默认值 |
 | --------------- | ------ | ---------------------------------- | ------ |
 | `--months`    | `-m` | 运行月数                           | 12     |
-| `--scenarios` | `-s` | 场景数量                           | 100    |
-| `--fast`      | -      | 快速模式（3个w值，10场景，<1分钟） | -      |
+| `--verbose`   | `-v` | 详细日志输出                       | False  |
+| `--fast`      | `-f` | 快速模式（用于调试，减少网格点和场景数） | False  |
 
 ## 参数配置与调试
 
@@ -99,179 +96,148 @@ python scripts/main/run_injury.py --player P01 --all --report
 
 ### 完整参数列表
 
+本节对变量及参数的来源与代码实现位置进行核验。除 `params.csv` 外，部分动态数据从专用 CSV 读取。
+
 #### 1. 时间与规划周期参数
 
-| 参数        | 默认值 | 说明                |
-| ----------- | ------ | ------------------- |
-| `H`       | 120    | 规划期限 (月)       |
-| `delta_t` | 1      | 时间步长 (月)       |
-| `T0`      | 24     | 竞争力约束窗口 (月) |
-| `gamma`   | 0.99   | 月度折现因子        |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `H` | 默认值：120；可从 `params.csv` 中覆盖 | 规划期限 (月) | 真实：定义于 [src/core/params.py](src/core/params.py#L32)，在 [src/solver/objective.py](src/solver/objective.py#L359) 用于计算终值折现 |
+| `delta_t` | 默认值：1；可从 `params.csv` 中覆盖 | 时间步长 (月) | 真实：定义于 [src/core/params.py](src/core/params.py#L33)，在 [src/models/dynamics/transition.py](src/models/dynamics/transition.py#L58) 用于状态步进 |
+| `T0` | 默认值：24；可从 `params.csv` 中覆盖 | 竞争力约束窗口 (月) | 真实：定义于 [src/core/params.py](src/core/params.py#L34)，在 [src/solver/constraints.py](src/solver/constraints.py#L352) 用于时间窗口判断 |
+| `gamma` | 默认值：0.99；可从 `params.csv` 中覆盖 | 月度折现因子 | 真实：定义于 [src/core/params.py](src/core/params.py#L37)，在 [src/solver/objective.py](src/solver/objective.py#L336) 用于累加折现期望利润 |
 
 #### 2. CVaR风险参数
 
-| 参数      | 默认值 | 说明           |
-| --------- | ------ | -------------- |
-| `alpha` | 0.95   | CVaR置信水平   |
-| `eta`   | 0.25   | CVaR风险预算   |
-| `tau`   | 0.5    | 伤病严重性阈值 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `alpha` | 默认值：0.95；可从 `params.csv` 中覆盖 | CVaR置信水平 | 真实：定义于 [src/core/params.py](src/core/params.py#L40)，在 [src/solver/constraints.py](src/solver/constraints.py#L191) 用于计算尾部损失分位数 |
+| `eta` | 默认值：0.25；可从 `params.csv` 中覆盖 | CVaR风险预算 | 真实：定义于 [src/core/params.py](src/core/params.py#L41)，在 [src/solver/constraints.py](src/solver/constraints.py#L192) 作为硬约束右端项 |
+| `tau` | 默认值：0.5；可从 `params.csv` 中覆盖 | 伤病严重性阈值 | 真实：定义于 [src/core/params.py](src/core/params.py#L44)，在 [src/solver/constraints.py](src/solver/constraints.py#L194) 用于判定伤病状态 |
 
 #### 3. 竞争力约束参数
 
-| 参数      | 默认值 | 说明           |
-| --------- | ------ | -------------- |
-| `S_min` | 0.48   | 最低竞争力阈值 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `S_min` | 默认值：0.48；可从 `params.csv` 中覆盖 | 最低竞争力阈值 | 真实：定义于 [src/core/params.py](src/core/params.py#L47)，在 [src/solver/constraints.py](src/solver/constraints.py#L529) 用于计算竞争力违约量 |
 
 #### 4. 胜场映射参数
 
-| 参数   | 默认值 | 说明         |
-| ------ | ------ | ------------ |
-| `a0` | -55.0  | 胜场映射截距 |
-| `a1` | 0.25   | 胜场映射斜率 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `a0` | 默认值：0.0；可从 `params.csv` 中覆盖 | 胜场映射截距 | 真实：定义于 [src/core/params.py](src/core/params.py#L107)，在 [src/models/performance/team.py](src/models/performance/team.py#L193) 用于线性映射 |
+| `a1` | 默认值：0.82；可从 `params.csv` 中覆盖 | 胜场映射斜率 | 真实：定义于 [src/core/params.py](src/core/params.py#L108)，在 [src/models/performance/team.py](src/models/performance/team.py#L194) 用于线性映射 |
 
 #### 5. 市场饱和度参数
 
-| 参数   | 默认值 | 说明           |
-| ------ | ------ | -------------- |
-| `K`  | 1.0    | 饱和度最大值   |
-| `r`  | 0.15   | 饱和度曲线斜率 |
-| `W0` | 41.0   | 饱和度曲线中心 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `K` | 默认值：1.0；可从 `params.csv` 中覆盖 | 饱和度最大值 | 真实：定义于 [src/core/params.py](src/core/params.py#L121)，在 [src/models/performance/team.py](src/models/performance/team.py#L225) 计算逻辑中 |
+| `r` | 默认值：0.15；可从 `params.csv` 中覆盖 | 饱和度曲线斜率 | 真实：定义于 [src/core/params.py](src/core/params.py#L122)，在 [src/models/performance/team.py](src/models/performance/team.py#L226) 计算逻辑中 |
+| `W0` | 默认值：41.0；可从 `params.csv` 中覆盖 | 饱和度曲线中心 | 真实：定义于 [src/core/params.py](src/core/params.py#L123)，在 [src/models/performance/team.py](src/models/performance/team.py#L227) 计算逻辑中 |
 
 #### 6. 化学反应参数
 
-| 参数        | 默认值 | 说明           |
-| ----------- | ------ | -------------- |
-| `gamma_1` | 0.02   | 连胜效应系数   |
-| `gamma_2` | 0.05   | 稳定期效应系数 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `gamma_1` | 默认值：0.02；可从 `params.csv` 中覆盖 | 连胜效应系数 | 真实：定义于 [src/core/params.py](src/core/params.py#L126)，在 [src/models/performance/team.py](src/models/performance/team.py#L82) 对应 `chem_streak` |
+| `gamma_2` | 默认值：0.05；可从 `params.csv` 中覆盖 | 稳定期效应系数 | 真实：定义于 [src/core/params.py](src/core/params.py#L127)，在 [src/models/performance/team.py](src/models/performance/team.py#L83) 对应 `chem_stability` |
 
 #### 7. 教练/员工效应参数
 
-| 参数            | 默认值 | 说明         |
-| --------------- | ------ | ------------ |
-| `coach_score` | 1.0    | 教练评分     |
-| `alpha_s`     | 0.1    | 员工投入系数 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `coach_score` | 从 `coach.csv` 中读取 | 教练评分 | 真实：定义于 [src/core/params.py](src/core/params.py#L128)，在 [src/models/performance/team.py](src/models/performance/team.py#L137) 用于计算 `E_effect` |
+| `alpha_s` | 默认值：0.1；可从 `params.csv` 中覆盖 | 员工投入系数 | 真实：定义于 [src/core/params.py](src/core/params.py#L129)，在 [src/models/performance/team.py](src/models/performance/team.py#L139) 用于计算 `E_effect` |
 
 #### 8. 伤病DRO参数
 
-| 参数      | 默认值 | 说明         |
-| --------- | ------ | ------------ |
-| `kappa` | 0.1    | 伤病损失指数 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `kappa` | 默认值：0.1；可从 `params.csv` 中覆盖 | 伤病损失指数 | 真实：定义于 [src/core/params.py](src/core/params.py#L130)，在 [src/models/performance/team.py](src/models/performance/team.py#L107) 用于指数损失计算 |
 
 #### 9. 财务约束参数
 
-| 参数         | 默认值 | 说明                    |
-| ------------ | ------ | ----------------------- |
-| `C_min`    | 10.0   | 最低流动性 (百万美元)   |
-| `D_max`    | 500.0  | 最大债务限额 (百万美元) |
-| `psi_DSCR` | 1.2    | 最低偿债覆盖率          |
-| `r_debt`   | 0.05   | 年化债务利率            |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `C_min` | 默认值：10.0；可从 `params.csv` 中覆盖 | 最低流动性 | 真实：定义于 [src/core/params.py](src/core/params.py#L52)，在 [src/solver/constraints.py](src/solver/constraints.py#L461) 用于流动性检查 |
+| `D_max` | 默认值：500.0；可从 `params.csv` 中覆盖 | 最大债务限额 | 真实：定义于 [src/core/params.py](src/core/params.py#L53)，在 [src/solver/constraints.py](src/solver/constraints.py#L455) 用于债务硬约束 |
+| `psi_DSCR` | 默认值：1.2；可从 `params.csv` 中覆盖 | 最低偿债覆盖率 | 真实：定义于 [src/core/params.py](src/core/params.py#L51)，在 [src/solver/constraints.py](src/solver/constraints.py#L492) (代码名为 `min_dscr`) |
+| `r_debt` | 默认值：0.05；可从 `params.csv` 中覆盖 | 年化债务利率 | 真实：定义于 [src/core/params.py](src/core/params.py#L50)，在 [src/models/dynamics/transition.py](src/models/dynamics/transition.py#L64) 用于债务更新 |
 
 #### 10. 薪资帽参数
 
-| 参数                 | 默认值  | 说明                       | 使用情况    |
-| -------------------- | ------- | -------------------------- | ----------- |
-| `cap_2026`         | 140.588 | 2025-26薪资帽 (百万美元)   | ✅ 活跃使用 |
-| `luxury_threshold` | 170.814 | 2025-26奢侈税线 (百万美元) | ✅ 活跃使用 |
-| `apron_level`      | 250.0   | 围裙线 (硬上限)            | ✅ 活跃使用 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `cap_2026` | 默认值：140.588；可从 `salary_cap.csv` 中覆盖 | 2025-26薪资帽 | 真实：定义于 [src/core/params.py](src/core/params.py#L174)，在 [src/solver/constraints.py](src/solver/constraints.py#L446) 作为基准工资帽 |
+| `luxury_threshold` | 默认值：170.814；可从 `salary_cap.csv` 中覆盖 | 2025-26奢侈税线 | 真实：定义于 [src/core/params.py](src/core/params.py#L175)，在 [src/models/finance/cost.py](src/models/finance/cost.py#L172) 用于阶梯税率计算 |
+| `apron_level` | 默认值：250.0；可从 `salary_cap.csv` 中覆盖 | 围裙线 (硬上限) | 真实：定义于 [src/core/params.py](src/core/params.py#L176)，在 [src/solver/constraints.py](src/solver/constraints.py#L742) 作为绝对约束限额 |
 
 #### 11. 收入模型参数
 
-| 参数                   | 默认值  | 说明                         |
-| ---------------------- | ------- | ---------------------------- |
-| `baseline_di`        | 70000.0 | 基准可支配收入 (美元/年)     |
-| `delta_alt`          | 0.1     | 替代运动竞争强度             |
-| `beta_star`          | 5.0     | 明星收入系数 (百万美元)      |
-| `B_ref`              | 100.0   | 参考品牌分                   |
-| `base_gate_revenue`  | 80.0    | 基础门票收入 (百万美元/年)   |
-| `base_merch_revenue` | 30.0    | 基础周边收入 (百万美元/年)   |
-| `base_sponsor_per`   | 3.0     | 每个赞助商收入 (百万美元/年) |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `baseline_di` | 默认值：70000.0；可从 `params.csv` 中覆盖 | 基准可支配收入 | 真实：定义于 [src/core/params.py](src/core/params.py#L60)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L110) 计算宏观乘数 |
+| `delta_alt` | 默认值：0.1；可从 `params.csv` 中覆盖 | 替代运动竞争强度 | 真实：定义于 [src/core/params.py](src/core/params.py#L61)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L113) 计算宏观乘数 |
+| `beta_star` | 默认值：5.0；可从 `params.csv` 中覆盖 | 明星收入系数 | 真实：定义于 [src/core/params.py](src/core/params.py#L62)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L137) 用于明星增量收入 |
+| `B_ref` | 默认值：100.0；可从 `params.csv` 中覆盖 | 参考品牌分 | 真实：定义于 [src/core/params.py](src/core/params.py#L63)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L138) 作为归一化基准 |
+| `base_gate_revenue` | 默认值：80.0；可从 `params.csv` 中覆盖 | 基础门票收入 | 真实：定义于 [src/core/params.py](src/core/params.py#L66)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L168) 计算门票项 |
+| `base_merch_revenue` | 默认值：30.0；可从 `params.csv` 中覆盖 | 基础周边收入 | 真实：定义于 [src/core/params.py](src/core/params.py#L67)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L196) 计算周边项 |
+| `base_sponsor_per` | 默认值：3.0；可从 `params.csv` 中覆盖 | 单家赞助商收入 | 真实：定义于 [src/core/params.py](src/core/params.py#L68)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L42) 用于媒体策略收入模拟 |
 
 #### 12. 成本模型参数
 
-| 参数              | 默认值 | 说明                       |
-| ----------------- | ------ | -------------------------- |
-| `C_fixed`       | 50.0   | 固定运营成本 (百万美元/年) |
-| `tax_rate_1`    | 1.5    | 第一档税率                 |
-| `tax_rate_2`    | 1.75   | 第二档税率                 |
-| `tax_rate_3`    | 2.5    | 第三档税率                 |
-| `tax_bracket_1` | 5.0    | 第一档区间 (百万美元)      |
-| `tax_bracket_2` | 10.0   | 第二档区间                 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `C_fixed` | 默认值：50.0；可从 `params.csv` 中覆盖 | 固定运营成本 | 真实：定义于 [src/core/params.py](src/core/params.py#L71)，在 [src/models/finance/cost.py](src/models/finance/cost.py#L90) |
+| `tax_rate_1` | 默认值：1.5；可从 `params.csv` 中覆盖 | 第一档奢侈税率 | 真实：定义于 [src/core/params.py](src/core/params.py#L74)，在 [src/models/finance/cost.py](src/models/finance/cost.py#L134) |
 
 #### 13. 终值DCF参数
 
-| 参数         | 默认值 | 说明             |
-| ------------ | ------ | ---------------- |
-| `r_WACC`   | 0.08   | 加权平均资本成本 |
-| `g_growth` | 0.03   | 终值增长率       |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `r_WACC` | 默认值：0.08；可从 `params.csv` 中覆盖 | WACC折现率 | 真实：定义于 [src/core/params.py](src/core/params.py#L82) |
+| `g_growth` | 默认值：0.03；可从 `params.csv` 中覆盖 | 终值增长率 | 真实：定义于 [src/core/params.py](src/core/params.py#L83) |
 
 #### 14. 阵容约束
 
-| 参数           | 默认值 | 说明         |
-| -------------- | ------ | ------------ |
-| `roster_min` | 13     | 最少阵容人数 |
-| `roster_max` | 18     | 最多阵容人数 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `roster_min` | 默认值：13；可从 `params.csv` 中覆盖 | 最少阵容人数 | 真实：定义于 [src/core/params.py](src/core/params.py#L56)，在 [src/solver/constraints.py](src/solver/constraints.py#L450) |
+| `roster_max` | 默认值：18；可从 `params.csv` 中覆盖 | 最多阵容人数 | 真实：定义于 [src/core/params.py](src/core/params.py#L57)，在 [src/solver/constraints.py](src/solver/constraints.py#L451) |
 
 #### 15. 初始状态参数
 
-| 参数                         | 默认值 | 说明                    |
-| ---------------------------- | ------ | ----------------------- |
-| `initial_cash`             | 50.0   | 初始现金 (百万美元)     |
-| `initial_debt`             | 0.0    | 初始债务 (百万美元)     |
-| `initial_days_stable`      | 90     | 初始稳定期 (天)         |
-| `initial_streak`           | 3      | 初始连胜/连败           |
-| `initial_win_rate`         | 0.6    | 初始近期胜率            |
-| `initial_fan_satisfaction` | 0.7    | 初始球迷满意度          |
-| `initial_brand_value`      | 3000.0 | 初始品牌价值 (百万美元) |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `initial_cash` | 默认值：50.0；可从 `params.csv` 中覆盖 | 初始现金 | 真实：定义于 [src/core/params.py](src/core/params.py#L169)，在 [src/core/state.py](src/core/state.py#L146) |
+| `initial_debt` | 默认值：0.0；可从 `params.csv` 中覆盖 | 初始债务 | 真实：定义于 [src/core/params.py](src/core/params.py#L170)，在 [src/core/state.py](src/core/state.py#L147) |
+| `initial_days_stable` | 默认值：90；可从 `params.csv` 中覆盖 | 初始稳定期 | 真实：定义于 [src/core/params.py](src/core/params.py#L182)，在 [src/core/state.py](src/core/state.py#L105) |
+| `initial_streak` | 默认值：3；可从 `params.csv` 中覆盖 | 初始连胜/败 | 真实：定义于 [src/core/params.py](src/core/params.py#L183)，在 [src/core/state.py](src/core/state.py#L104) |
+| `initial_brand_value` | 默认值：3000.0；可从 `params.csv` 中覆盖 | 初始品牌价值 | 真实：定义于 [src/core/params.py](src/core/params.py#L179)，在 [src/core/state.py](src/core/state.py#L188) |
 
-#### 16. 场景生成与求解器配置
+#### 16. 场景 generation 与求解器配置
 
-| 参数                      | 默认值  | 说明               |
-| ------------------------- | ------- | ------------------ |
-| `n_scenarios`           | 100     | 场景数量           |
-| `random_seed`           | 42      | 随机种子           |
-| `solver_backend`        | "HIGHS" | 求解器后端         |
-| `solver_timeout`        | 3600    | 求解器超时 (秒)    |
-| `mip_gap`               | 0.01    | MIP相对间隙        |
-| `solver_use_gpu`        | False   | 是否启用GPU加速    |
-| `solver_gpu_id`         | 0       | GPU设备ID          |
-| `bundle_max_iter`       | 100     | Bundle最大迭代     |
-| `bundle_tol`            | 1e-4    | Bundle收敛容差     |
-| `bundle_mu`             | 1.0     | 近端参数           |
-| `bundle_size`           | 20      | 最大Bundle大小     |
-| `lagrangian_max_iter`   | 50      | Lagrangian最大迭代 |
-| `lagrangian_step_init`  | 1.0     | Lagrangian初始步长 |
-| `lagrangian_step_decay` | 0.95    | Lagrangian步长衰减 |
-| `w_grid_min`            | 0.0     | w网格下界          |
-| `w_grid_max`            | 1.0     | w网格上界          |
-| `w_grid_step`           | 0.1     | w网格步长          |
-| `rho_mu`                | 0.1     | DRO均值偏差半径    |
-| `rho_sigma`             | 0.2     | DRO标准差偏差半径  |
-
-#### 17. PPS权重
-
-| 参数    | 默认值 | 说明       |
-| ------- | ------ | ---------- |
-| `w_O` | 0.25   | 进攻权重   |
-| `w_I` | 0.15   | 影响力权重 |
-| `w_P` | 0.15   | 潜力权重   |
-| `w_D` | 0.15   | 防守权重   |
-| `w_R` | 0.10   | 篮板权重   |
-| `w_A` | 0.10   | 助攻权重   |
-| `w_B` | 0.10   | 品牌权重   |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `n_scenarios` | 默认值：100；可从 `params.csv` 中覆盖 | 场景数量 | 真实：定义于 [src/core/params.py](src/core/params.py#L136)，在 [src/engine/engine.py](src/engine/engine.py#L220) |
+| `random_seed` | 默认值：42；可从 `params.csv` 中覆盖 | 随机种子 | 真实：定义于 [src/core/params.py](src/core/params.py#L137)，在 [src/engine/engine.py](src/engine/engine.py#L210) |
+| `solver_backend` | 默认值："HIGHS"；可从 `params.csv` 中覆盖 | 求解器后端 | 真实：定义于 [src/core/params.py](src/core/params.py#L140)，在 [src/solver/bundle.py](src/solver/bundle.py#L50) |
+| `rho_mu` | 默认值：0.1；可从 `params.csv` 中覆盖 | DRO偏差半径 (均值) | 真实：定义于 [src/core/params.py](src/core/params.py#L187)，在 [src/scenarios/ambiguity.py](src/scenarios/ambiguity.py#L40) |
+| `rho_sigma` | 默认值：0.2；可从 `params.csv` 中覆盖 | DRO偏差半径 (标准差) | 真实：定义于 [src/core/params.py](src/core/params.py#L188)，在 [src/scenarios/ambiguity.py](src/scenarios/ambiguity.py#L41) |
 
 #### 18. 扩军参数
 
-| 参数                  | 默认值 | 说明         | 使用情况                |
-| --------------------- | ------ | ------------ | ----------------------- |
-| `expansion_enabled` | False  | 是否启用扩军 | ⚠️ 仅在扩军脚本中使用 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `expansion_enabled` | 默认值：False；可从 `params.csv` 中覆盖 | 启用扩军场景 | 真实：定义于 [src/core/params.py](src/core/params.py#L212)，在 [src/engine/engine.py](src/engine/engine.py#L450) 判断 |
 
 #### 19. 媒体策略参数
 
-| 参数                     | 默认值 | 说明                      | 使用情况                |
-| ------------------------ | ------ | ------------------------- | ----------------------- |
-| `media_enabled`        | False  | 是否启用媒体策略          | ⚠️ 仅在媒体脚本中使用 |
-| `base_streaming_rev`   | 15.0   | 基础流媒体收入 (百万美元) | ⚠️ 仅在媒体脚本中使用 |
-| `streaming_elasticity` | 0.5    | 流媒体投资弹性            | ⚠️ 仅在媒体脚本中使用 |
+| 参数 | 来源 | 变量含义 | 使用情况 |
+|---|---|---|---|
+| `media_enabled` | 默认值：False；可从 `params.csv` 中覆盖 | 启用媒体优化 | 真实：定义于 [src/core/params.py](src/core/params.py#L198)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L329) 判断 |
+| `base_streaming_rev` | 默认值：15.0；可从 `params.csv` 中覆盖 | 基础流媒体营收 | 真实：定义于 [src/core/params.py](src/core/params.py#L201)，在 [src/models/finance/revenue.py](src/models/finance/revenue.py#L33) |
 
 **论文假设说明：**
 
@@ -365,7 +331,7 @@ python scripts/main/run_injury.py --player P01 --all --report
 
 **Mock 数据说明**: demo 数据位于 `data/demo/`，字段格式已对齐真实数据要求（T027-T028）。详见 [data/demo/README.md](data/demo/README.md)。
 
-## 关键参数
+### 模型关键参数
 
 | 参数   | 值   | 描述            |
 | ------ | ---- | --------------- |
@@ -401,12 +367,17 @@ for each w: ProximalBundleMethod.solve(state, scenarios, w)
 
 **命令行参数**
 
+| 参数          | 简写   | 说明               | 默认值 |
+|---------------|--------|--------------------|--------|
+| `--months`    | `-m`   | 运行月数           | 12     |
+| `--scenarios` | `-s`   | 场景数量           | 100    |
+| `--step`      | -      | w网格搜索步长      | 0.1    |
+| `--fast`      | -      | 快速模式           | False  |
+
 ```bash
-python scripts/main/run_engine.py --months 12      # 12个月优化
-python scripts/main/run_engine.py --fast           # 快速模式(<1分钟)
-python scripts/main/run_engine.py --step 0.2       # 自定义w网格步长
-python scripts/main/run_engine.py --scenarios 50   # 自定义场景数
-python scripts/main/run_engine.py --no-compact     # 详细日志模式
+python scripts/main/run_engine.py --months 12 --scenarios 100   # 完整分析
+python scripts/main/run_engine.py --step 0.05                   # 精细w网格搜索
+python scripts/main/run_engine.py --fast                        # 快速调试
 ```
 
 ## Q2
@@ -446,11 +417,15 @@ for month in range(n_months):
 
 **命令行参数**
 
+| 参数        | 简写   | 说明             | 默认值 |
+|-------------|--------|------------------|--------|
+| `--months`  | `-m`   | 运行月数         | 12     |
+| `--verbose` | `-v`   | 详细日志输出     | False  |
+| `--fast`    | -      | 快速模式         | False  |
+
 ```bash
-python scripts/main/run_acquisition.py --months 12         # 12个月
-python scripts/main/run_acquisition.py --fast              # 快速模式
-python scripts/main/run_acquisition.py --verbose           # 详细日志
-python scripts/main/run_acquisition.py --no-compact        # 关闭紧凑模式
+python scripts/main/run_acquisition.py --months 12 --verbose    # 完整分析
+python scripts/main/run_acquisition.py --fast                    # 快速调试
 ```
 
 ## Q3
@@ -497,12 +472,18 @@ generate_comparison_report()  # 输出对比表格
 
 **命令行参数**
 
+| 参数             | 简写   | 说明                           | 默认值 |
+|------------------|--------|--------------------------------|--------|
+| `--months`       | `-m`   | 运行月数                       | 12     |
+| `--scenario`     | -      | 扩军场景 (BOS/NYC/MIN/ALL)     | ALL    |
+| `--no-expansion` | -      | 仅运行基线（无扩军）           | False  |
+| `--verbose`      | `-v`   | 详细日志输出                   | False  |
+| `--fast`         | -      | 快速模式                       | False  |
+
 ```bash
-python scripts/main/run_expansion.py --months 12          # 12个月
-python scripts/main/run_expansion.py --fast               # 快速模式
-python scripts/main/run_expansion.py --scenario BOS       # 仅运行BOS场景
-python scripts/main/run_expansion.py --no-expansion       # 仅运行基线
-python scripts/main/run_expansion.py --verbose            # 详细输出
+python scripts/main/run_expansion.py --months 12 --scenario ALL   # 运行所有场景
+python scripts/main/run_expansion.py --scenario BOS               # 仅运行BOS场景
+python scripts/main/run_expansion.py --no-expansion               # 仅运行基线
 ```
 
 ## Q4
@@ -546,11 +527,15 @@ plot_media_analysis() + generate_report()
 
 **命令行参数**
 
+| 参数        | 简写   | 说明             | 默认值 |
+|-------------|--------|------------------|--------|
+| `--months`  | `-m`   | 运行月数         | 12     |
+| `--verbose` | `-v`   | 详细日志输出     | False  |
+| `--fast`    | -      | 快速模式         | False  |
+
 ```bash
-python scripts/main/run_media_strategy.py --months 12         # 12个月
-python scripts/main/run_media_strategy.py --fast              # 快速模式
-python scripts/main/run_media_strategy.py --verbose           # 详细日志
-python scripts/main/run_media_strategy.py --demo              # 使用demo数据
+python scripts/main/run_media_strategy.py --months 12 --verbose   # 完整分析
+python scripts/main/run_media_strategy.py --fast                   # 快速调试
 ```
 
 ## Q5
@@ -589,11 +574,20 @@ analyze_all_scenarios_with_optimizer()  # 遍历 light/moderate/severe
 
 **命令行参数**
 
+| 参数         | 简写   | 说明                           | 默认值   |
+|--------------|--------|--------------------------------|----------|
+| `--player`   | `-p`   | 球员ID                         | P01      |
+| `--severity` | `-s`   | 伤病严重程度 (light/moderate/severe) | moderate |
+| `--all`      | `-a`   | 分析所有严重程度               | False    |
+| `--report`   | `-r`   | 生成详细报告                   | False    |
+| `--list`     | -      | 列出可用球员                   | False    |
+| `--fast`     | `-f`   | 快速模式                       | False    |
+| `--quiet`    | `-q`   | 静默模式（减少输出）           | False    |
+
 ```bash
-python scripts/main/run_injury.py --player P01 --all --report    # 分析P01所有严重程度
-python scripts/main/run_injury.py --player P01 --severity moderate  # 仅中度伤病
-python scripts/main/run_injury.py --fast                          # 快速模式
-python scripts/main/run_injury.py --verbose                       # 详细输出
+python scripts/main/run_injury.py --player P01 --all --report    # 分析所有伤病等级
+python scripts/main/run_injury.py --player P01 --severity severe  # 仅分析严重伤病
+python scripts/main/run_injury.py --list                          # 列出可用球员
 ```
 
 
