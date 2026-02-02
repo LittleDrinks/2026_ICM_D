@@ -330,6 +330,7 @@ def run_optimization_loop(
     on_month_start: Optional[Callable] = None,
     on_month_end: Optional[Callable] = None,
     verbose: bool = True,
+    log_file: Optional[Path] = None,
 ) -> List:
     """
     核心优化循环 - 所有问题共享
@@ -345,11 +346,18 @@ def run_optimization_loop(
         on_month_start: 月初回调 (state, t) -> None
         on_month_end: 月末回调 (state, result, t) -> None
         verbose: 是否输出详细日志
+        log_file: 可选的日志文件路径
     
     Returns:
         results: SolverResult 列表
     """
     from src.models.performance import compute_ts_raw
+    from src.utils.compact_logger import CompactLogger
+    
+    # 初始化日志
+    compact_logger = None
+    if log_file:
+        compact_logger = CompactLogger(log_file)
     
     results = []
     state = initial_state.copy()
@@ -364,16 +372,105 @@ def run_optimization_loop(
         
         print(f"\n[月 {t+1}/{n_months}] ", end="", flush=True)
         
+        # 日志: 月份分隔符
+        if compact_logger:
+            compact_logger.month_separator(t+1, n_months)
+        
         if on_month_start:
             on_month_start(state, t)
         
         try:
-            # 求解
-            result = engine.solve(state, w=None)
+            # 创建网格搜索回调函数（用于详细日志）
+            grid_callback = None
+            if compact_logger:
+                def grid_callback(metrics):
+                    """网格搜索中每个 w 值的回调"""
+                    # 网格点头
+                    compact_logger.grid_point(metrics['w'], metrics['i'] + 1, metrics['n_total'])
+                    
+                    # 目标函数
+                    compact_logger.objective_compact({
+                        'w': metrics['w'],
+                        'e_profit': metrics['result'].expected_profit,
+                        'cvar': metrics['result'].cvar_profit,
+                        'worst': metrics['result'].worst_case_profit,
+                        'objective': metrics['result'].objective_value,
+                    })
+                    
+                    # 绩效模型
+                    compact_logger.performance_compact({
+                        'ts_raw': metrics['ts_raw'],
+                        'c_chem': metrics['c_chem'],
+                        'streak': state.chemistry.streak,
+                        'days': state.chemistry.days_stable,
+                        'wr': state.chemistry.win_rate_recent,
+                        'dro_inj': metrics['dro_inj'],
+                        'e_effect': metrics['e_effect'],
+                        'coach': 1.0,
+                        'ts_adj': metrics['ts_adj'],
+                        'wins': metrics['wins'],
+                        's_sat': metrics['s_sat'],
+                    })
+                    
+                    # 财务模型
+                    compact_logger.finance_compact({
+                        'revenue': metrics['revenue'],
+                        'cost': metrics['cost'],
+                        'profit': metrics['profit'],
+                        'e_profit': metrics['result'].expected_profit,
+                        'cvar': metrics['result'].cvar_profit,
+                    })
+                    
+                    # 约束检查
+                    compact_logger.constraints_compact({
+                        'comp': metrics['constraint_comp'],
+                        's_sat': metrics['s_sat'],
+                        's_min': metrics['s_min'],
+                        'salary': metrics['constraint_cap'],
+                        'total_salary': metrics['total_salary'],
+                        'cap': metrics['hard_cap'],
+                        'roster': metrics['constraint_roster'],
+                        'roster_size': metrics['roster_size'],
+                        'min_roster': metrics['roster_min'],
+                        'max_roster': metrics['roster_max'],
+                        'cash': metrics['constraint_cash'],
+                        'current_cash': metrics['current_cash'],
+                        'min_cash': metrics['c_min'],
+                        'debt': metrics['constraint_debt'],
+                        'current_debt': metrics['current_debt'],
+                        'max_debt': metrics['d_max'],
+                        'all_satisfied': metrics['all_constraints_met'],
+                    })
+                    
+                    # 决策变量
+                    d = metrics['result'].decision
+                    compact_logger.decision_compact({
+                        'p_reg': d.ticketing.p_reg,
+                        'd_sea': d.ticketing.d_sea,
+                        'm_prem': d.ticketing.m_prem,
+                        'p_merc': d.merch.p_merc,
+                        'n_spon': d.merch.n_spon,
+                        'r_stream': d.merch.r_stream,
+                        'n_ads': d.venue.n_ads,
+                        'b_maint': d.venue.b_maint,
+                        'y_star': 1.0 if d.acquisition.y_star else 0.0,
+                        'r_rookie': d.acquisition.r_rookie,
+                        'n_st': d.trade.n_st,
+                        'y_ext': d.contract.y_ext,
+                        'n_min': d.contract.n_min,
+                    })
+                    
+                    # 结果状态
+                    compact_logger.result_status(is_best=metrics['is_new_best'], is_feasible=metrics['is_feasible'])
+            
+            # 求解（带回调以记录网格搜索过程）
+            result = engine.solve(state, w=None, callback=grid_callback)
             results.append(result)
             
             if not result.is_feasible:
                 print(f"无可行解")
+                if compact_logger:
+                    compact_logger.info(f"月{t+1}: 无可行解")
                 continue
             
             d = result.decision
@@ -382,15 +479,101 @@ def run_optimization_loop(
             # 简洁输出
             print(f"w*={engine.w_star:.1f} | J={result.objective_value:.2f} | E[π]=${result.expected_profit:.1f}M | t={month_time:.1f}s")
             
+            # 日志: 本月最优决策总结
+            if compact_logger:
+                from src.models.performance import (
+                    compute_ts_raw, compute_chemistry, compute_injury_dro,
+                    compute_staff_effect, compute_ts_adj, wins_from_strength, compute_competitiveness
+                )
+                
+                # 计算绩效中间量
+                ts_raw = compute_ts_raw(state.roster)
+                chem = compute_chemistry(state.chemistry)
+                median_idx = scenarios.size // 2
+                injury_dro = compute_injury_dro(
+                    roster=state.roster,
+                    scenario_injury_rates=scenarios.scenarios[median_idx].injury_rates,
+                )
+                staff = compute_staff_effect(coach_score=1.0, win_rate_recent=state.chemistry.win_rate_recent)
+                ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+                wins = wins_from_strength(ts_adj, a0=-55.0, a1=0.25)
+                s_sat = compute_competitiveness(wins)
+                
+                # 输出本月最优决策总结
+                compact_logger.best_w_summary({
+                    'w_star': engine.w_star,
+                    'objective': result.objective_value,
+                    'e_profit': result.expected_profit,
+                    'cvar': result.cvar_profit,
+                    'worst': result.worst_case_profit,
+                    'ts_adj': ts_adj,
+                    'wins': wins,
+                    's_sat': s_sat,
+                    'decision': {
+                        'p_reg': d.ticketing.p_reg,
+                        'd_sea': d.ticketing.d_sea,
+                        'm_prem': d.ticketing.m_prem,
+                        'p_merc': d.merch.p_merc,
+                        'n_spon': d.merch.n_spon,
+                        'r_stream': d.merch.r_stream,
+                        'n_ads': d.venue.n_ads,
+                        'b_maint': d.venue.b_maint,
+                        'y_star': 1.0 if d.acquisition.y_star else 0.0,
+                        'r_rookie': d.acquisition.r_rookie,
+                        'n_st': d.trade.n_st,
+                        'y_ext': d.contract.y_ext,
+                        'n_min': d.contract.n_min,
+                    }
+                })
+            
             if on_month_end:
                 on_month_end(state, result, t)
+            
+            # 记录旧状态（用于日志）
+            old_state = {
+                'cash': state.finance.cash,
+                'debt': state.finance.debt,
+                'roster': len(state.roster),
+                'salary': state.total_salary,
+                'streak': state.chemistry.streak,
+                'days': state.chemistry.days_stable,
+                'wr': state.chemistry.win_rate_recent,
+            }
             
             # 状态转移
             realized_scenario = np.random.randint(0, scenarios.size)
             state = engine.step(state, result.decision, realized_scenario)
             
+            # 日志: 状态转移
+            if compact_logger:
+                compact_logger.state_transition({
+                    'old_cash': old_state['cash'],
+                    'new_cash': state.finance.cash,
+                    'd_cash': state.finance.cash - old_state['cash'],
+                    'old_debt': old_state['debt'],
+                    'new_debt': state.finance.debt,
+                    'd_debt': state.finance.debt - old_state['debt'],
+                    'old_roster': old_state['roster'],
+                    'new_roster': len(state.roster),
+                    'd_roster': len(state.roster) - old_state['roster'],
+                    'old_salary': old_state['salary'],
+                    'new_salary': state.total_salary,
+                    'd_salary': state.total_salary - old_state['salary'],
+                    'old_streak': old_state['streak'],
+                    'new_streak': state.chemistry.streak,
+                    'd_streak': state.chemistry.streak - old_state['streak'],
+                    'old_days': old_state['days'],
+                    'new_days': state.chemistry.days_stable,
+                    'd_days': state.chemistry.days_stable - old_state['days'],
+                    'old_wr': old_state['wr'],
+                    'new_wr': state.chemistry.win_rate_recent,
+                    'd_wr': (state.chemistry.win_rate_recent - old_state['wr']) * 100,
+                })
+            
         except Exception as e:
             print(f"错误: {e}")
+            if compact_logger:
+                compact_logger.info(f"月{t+1}: 错误 - {e}")
             import traceback
             traceback.print_exc()
             break

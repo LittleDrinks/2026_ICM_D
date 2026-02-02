@@ -240,39 +240,30 @@ def compute_total_revenue(
     }
     
     # 应用扩军调整
+    # delta_sat 应该是胜率变化带来的饱和度变化 (扩军时假设为 0 = 无变化)
+    # 扩军影响主要是: TV稀释、竞争惩罚，不是胜率变化
     if expansion_params and expansion_params.ENABLED and expansion_context:
         base_revs = apply_revenue_adjustments(
             base_revenues=base_revs,
             phi_comp=expansion_context.get('phi_comp', 1.0),
-            delta_sat=s_sat, # 使用 S_sat 作为 delta (相对于 0)
-            n_current=int(expansion_context.get('n_current', 30)),
+            delta_sat=0.0,  # 假设扩军前后胜率不变
+            n_current=int(expansion_context.get('n_current', 32)),  # 扩军后32队
             params=expansion_params
         )
     
     # 聚合
-    # 注意: 原始模型只包含 tv_revenue (national), gate, merch
-    # Task 3 增加了 RSN, Streaming, Sponsor (if ext)
-    # 如果 expansion.ENABLED 或 include_extensions，我们需要加总所有
+    # Q1/Q2/Q3 统一使用相同的收入组成: national_tv + gate + merch
+    # Q3 的区别在于: base_revs 中的值已经被 apply_revenue_adjustments 修改过
+    # (包含稀释系数、竞争惩罚等)
     
-    if expansion_params and expansion_params.ENABLED:
-        # 在扩军模式下，我们包含所有组件
-        base_revenue = sum(base_revs.values()) + venue_rev
-    else:
-        # 兼容旧模式: 只加 National TV + RSN/Str/Spon (此时为 0) + Gate + Merch
-        # 确保不破坏 Task 1/2 的行为
-        base_revenue = (
-            base_revs['national_tv'] + 
-            base_revs['gate'] + 
-            base_revs['merch']
-        )
-        if include_extensions:
-            base_revenue += base_revs['spon'] + venue_rev
-            # RSN/Streaming 默认为 0，即使有值，若未显式启用扩军或扩展，可能不应计入?
-            # 这里的 RSN/Streaming 是我们在 Task 3 State 中新增的. 
-            # 如果 Task 1/2 运行，State 中可能有它们 (default defaults).
-            # 但 Task 1/2 应该保持不变. 
-            # 原始代码: base_revenue = tv_monthly + gate + merch. 
-            # 所以我们只加这个. Correct.
+    base_revenue = (
+        base_revs['national_tv'] + 
+        base_revs['gate'] + 
+        base_revs['merch']
+    )
+    
+    if include_extensions:
+        base_revenue += base_revs['spon'] + venue_rev
     
     modulated_revenue = m_macro * s_sat * base_revenue
     r_star = compute_star_revenue(state.roster)

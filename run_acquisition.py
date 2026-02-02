@@ -79,6 +79,14 @@ def run_acquisition_optimization(config: AcquisitionConfig, n_months: int = 12, 
     print(f"[4] 生成 {config.n_scenarios} 个场景...")
     scenarios = generate_scenario_set(engine, initial_state, config.random_seed)
     
+    # 创建日志文件
+    from datetime import datetime
+    log_dir = Path(__file__).parent / "outputs" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    log_file = log_dir / f"acquisition_{timestamp}.log"
+    print(f"[5] 日志文件: {log_file}")
+    
     # 运行优化循环
     def on_month_end(state, result, t):
         """每月结束后输出引援相关决策"""
@@ -106,6 +114,7 @@ def run_acquisition_optimization(config: AcquisitionConfig, n_months: int = 12, 
         problem_name="Problem 2 (Acquisition)",
         on_month_end=on_month_end,
         verbose=verbose,
+        log_file=log_file,
     )
     
     # 输出引援策略摘要
