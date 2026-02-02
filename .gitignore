@@ -60,6 +60,9 @@ Thumbs.db
 *.tmp
 *.bak
 
+# Task 5: Injury Analysis outputs
+outputs/injury_analysis_*
+
 # Data (可选：大型数据文件)
 *.csv
 *.xlsx

@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "InjuryAnalysisInput",
+  "description": "Task 5 伤病分析输入 Schema (T5.tex)",
+  "type": "object",
+  "required": ["player_id", "severity"],
+  "properties": {
+    "player_id": {
+      "type": "string",
+      "description": "受伤球员 ID (用户从下拉菜单选择 - Q1 clarification)"
+    },
+    "player_name": {
+      "type": "string",
+      "description": "球员显示名称 (用于报告)"
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["light", "moderate", "severe"],
+      "description": "伤病严重程度: light=delta 0.2, moderate=delta 0.5, severe=delta 0.8"
+    },
+    "onset_month": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "伤病起始月份 (0=当前月, 支持未来月份 - Q2 clarification)"
+    },
+    "original_pps": {
+      "type": "number",
+      "minimum": 0,
+      "description": "球员原始 PPS 值"
+    },
+    "original_pot": {
+      "type": "number",
+      "minimum": 0,
+      "description": "球员原始潜力值"
+    },
+    "contribution_weight": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "球员贡献权重 w_i* (0-1)"
+    }
+  },
+  "examples": [
+    {
+      "player_id": "jalen_brunson",
+      "player_name": "Jalen Brunson",
+      "severity": "light",
+      "onset_month": 0,
+      "original_pps": 100.0,
+      "original_pot": 80.0,
+      "contribution_weight": 0.3
+    }
+  ]
+}

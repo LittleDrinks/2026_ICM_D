@@ -123,6 +123,53 @@ python run_acquisition.py --demo --verbose
 
 ---
 
+### Task 5: 球员伤病影响分析
+
+运行核心球员伤病影响量化分析（论文 T5.tex 实现）：
+
+```bash
+# 列出可分析的球员
+python scripts/main/run_injury.py --list
+
+# 分析 Brunson 轻伤
+python scripts/main/run_injury.py --player P01 --severity light
+
+# 分析所有三种伤病场景
+python scripts/main/run_injury.py --player P01 --all
+
+# 生成完整报告（含图表）
+python scripts/main/run_injury.py --player P01 --all --report
+
+# 分析 Towns 伤病（静默模式）
+python scripts/main/run_injury.py --player P02 --all --report -q
+```
+
+**论文公式实现**:
+
+| 公式 | 描述 | 实现位置 |
+|------|------|----------|
+| Eq. pps_inj | PPS 调整 | `src/scenarios/adjustments.py` |
+| Eq. pot_inj | 潜力调整 | `src/scenarios/adjustments.py` |
+| Eq. ts_inj | 团队实力调整 | `src/scenarios/adjustments.py` |
+| Eq. ticket_rule | 门票收入调整 | `src/scenarios/adjustments.py` |
+| Eq. star_rule | 星光收入规则 | `src/scenarios/adjustments.py` |
+| Table (T5.tex) | 伤病场景参数 | `src/scenarios/injury.py` |
+
+**输出文件**:
+- `outputs/reports/injury_analysis_P01_*.json` - 分析结果 JSON
+- `outputs/reports/injury_analysis_P01_*.md` - Markdown 报告
+- `outputs/plots/question_5/injury_*.png` - 可视化图表
+
+**伤病场景定义**:
+
+| 场景 | δ | φ_PPS | φ_Pot | 恢复期 |
+|------|-----|-------|-------|--------|
+| 轻伤 | 0.2 | 0.9 | 1.0 | 1个月 |
+| 中伤 | 0.5 | 0.6 | 0.8 | 3个月 |
+| 重伤 | 0.8 | 0.2 | 0.3 | 6个月 |
+
+---
+
 ## 真实场景数据格式
 
 使用真实数据运行模型时，需要准备以下 CSV 文件。示例文件位于 `data/demo/` 目录。

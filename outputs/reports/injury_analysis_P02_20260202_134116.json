@@ -1,0 +1,149 @@
+{
+  "light": {
+    "player": {
+      "id": "P02",
+      "name": "Karl-Anthony Towns",
+      "position": "C",
+      "age": "30",
+      "original_pps": "90",
+      "contribution_weight": 0.07608695652173914,
+      "salary_m": 53.142
+    },
+    "scenario": {
+      "severity": "light",
+      "delta": 0.2,
+      "phi_PPS": 0.9,
+      "phi_Pot": 1.0,
+      "recovery_months": 1,
+      "star_revenue_multiplier": 1.0
+    },
+    "baseline": {
+      "team_strength": 78.50869565217393,
+      "win_prob": 0.47871155885471905,
+      "predicted_wins": 39.25434782608696,
+      "competitiveness_s_sat": 0.4349095259910749,
+      "monthly_ticket_revenue_m": 8.0,
+      "monthly_star_revenue_m": 9.0,
+      "monthly_total_revenue_m": 32.0
+    },
+    "injured": {
+      "adjusted_pps": 81.0,
+      "adjusted_pot": 0.9,
+      "team_strength": 77.82391304347827,
+      "win_prob": 0.47453605514316016,
+      "predicted_wins": 38.911956521739135,
+      "competitiveness_s_sat": 0.4223322568632898,
+      "monthly_ticket_revenue_m": 7.930220966938029,
+      "monthly_star_revenue_m": 9.0,
+      "monthly_total_revenue_m": 31.93022096693803
+    },
+    "impact": {
+      "team_strength_change": -0.872237913274635,
+      "win_prob_change_pct": -0.8722379132746381,
+      "wins_lost": 0.34239130434782794,
+      "competitiveness_change": -0.012577269127785118,
+      "monthly_revenue_impact_m": -0.06977903306196964,
+      "total_revenue_impact_m": -0.06977903306196964,
+      "revenue_change_pct": -0.0021805947831865513
+    },
+    "timestamp": "2026-02-02T13:41:16.785820"
+  },
+  "moderate": {
+    "player": {
+      "id": "P02",
+      "name": "Karl-Anthony Towns",
+      "position": "C",
+      "age": "30",
+      "original_pps": "90",
+      "contribution_weight": 0.07608695652173914,
+      "salary_m": 53.142
+    },
+    "scenario": {
+      "severity": "moderate",
+      "delta": 0.5,
+      "phi_PPS": 0.6,
+      "phi_Pot": 0.8,
+      "recovery_months": 3,
+      "star_revenue_multiplier": 0.5
+    },
+    "baseline": {
+      "team_strength": 78.50869565217393,
+      "win_prob": 0.47871155885471905,
+      "predicted_wins": 39.25434782608696,
+      "competitiveness_s_sat": 0.4349095259910749,
+      "monthly_ticket_revenue_m": 8.0,
+      "monthly_star_revenue_m": 9.0,
+      "monthly_total_revenue_m": 32.0
+    },
+    "injured": {
+      "adjusted_pps": 54.0,
+      "adjusted_pot": 0.7200000000000001,
+      "team_strength": 75.76956521739132,
+      "win_prob": 0.46200954400848365,
+      "predicted_wins": 37.88478260869566,
+      "competitiveness_s_sat": 0.3852596150155565,
+      "monthly_ticket_revenue_m": 7.720883867752119,
+      "monthly_star_revenue_m": 4.5,
+      "monthly_total_revenue_m": 27.220883867752118
+    },
+    "impact": {
+      "team_strength_change": -3.4889516530985216,
+      "win_prob_change_pct": -3.4889516530985176,
+      "wins_lost": 1.3695652173913047,
+      "competitiveness_change": -0.04964991097551841,
+      "monthly_revenue_impact_m": -4.779116132247882,
+      "total_revenue_impact_m": -14.337348396743646,
+      "revenue_change_pct": -0.14934737913274632
+    },
+    "timestamp": "2026-02-02T13:41:16.785820"
+  },
+  "severe": {
+    "player": {
+      "id": "P02",
+      "name": "Karl-Anthony Towns",
+      "position": "C",
+      "age": "30",
+      "original_pps": "90",
+      "contribution_weight": 0.07608695652173914,
+      "salary_m": 53.142
+    },
+    "scenario": {
+      "severity": "severe",
+      "delta": 0.8,
+      "phi_PPS": 0.2,
+      "phi_Pot": 0.3,
+      "recovery_months": 6,
+      "star_revenue_multiplier": 0.2
+    },
+    "baseline": {
+      "team_strength": 78.50869565217393,
+      "win_prob": 0.47871155885471905,
+      "predicted_wins": 39.25434782608696,
+      "competitiveness_s_sat": 0.4349095259910749,
+      "monthly_ticket_revenue_m": 8.0,
+      "monthly_star_revenue_m": 9.0,
+      "monthly_total_revenue_m": 32.0
+    },
+    "injured": {
+      "adjusted_pps": 18.0,
+      "adjusted_pot": 0.27,
+      "team_strength": 73.03043478260871,
+      "win_prob": 0.4453075291622482,
+      "predicted_wins": 36.515217391304354,
+      "competitiveness_s_sat": 0.33788863871747365,
+      "monthly_ticket_revenue_m": 7.441767735504237,
+      "monthly_star_revenue_m": 1.8,
+      "monthly_total_revenue_m": 24.241767735504236
+    },
+    "impact": {
+      "team_strength_change": -6.977903306197043,
+      "win_prob_change_pct": -6.977903306197046,
+      "wins_lost": 2.7391304347826093,
+      "competitiveness_change": -0.09702088727360125,
+      "monthly_revenue_impact_m": -7.7582322644957635,
+      "total_revenue_impact_m": -46.54939358697458,
+      "revenue_change_pct": -0.2424447582654926
+    },
+    "timestamp": "2026-02-02T13:41:16.786821"
+  }
+}

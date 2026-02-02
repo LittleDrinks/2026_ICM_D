@@ -15,12 +15,12 @@ This document breaks down the Task 5 feature specification into independently im
 
 Foundation tasks for project structure and dependency management.
 
-- [ ] T001 Create project directory structure per implementation plan (src/scenarios/, src/modules/, tests/)
-- [ ] T002 [P] Create __init__.py files for all new modules (scenarios/, modules/)
-- [ ] T003 Update environment.yml with any new dependencies (if needed beyond Task 1)
-- [ ] T004 Create .gitignore entries for outputs/ and temporary files
-- [ ] T005 [P] Add src/scenarios/__init__.py with module exports
-- [ ] T006 [P] Add src/modules/__init__.py with module exports
+- [X] T001 Create project directory structure per implementation plan (src/scenarios/, src/modules/, tests/)
+- [X] T002 [P] Create __init__.py files for all new modules (scenarios/, modules/)
+- [X] T003 Update environment.yml with any new dependencies (if needed beyond Task 1)
+- [X] T004 Create .gitignore entries for outputs/ and temporary files
+- [X] T005 [P] Add src/scenarios/__init__.py with module exports
+- [X] T006 [P] Add src/modules/__init__.py with module exports
 
 **Completion Criteria**: Directory structure matches plan.md; all __init__.py files present; imports functional
 
@@ -32,57 +32,57 @@ Integration and design tasks that must complete before user story implementation
 
 #### Task 1 Integration & Validation
 
-- [ ] T101 Analyze src/engine/rolling_horizon.py API to confirm state injection mechanism
+- [X] T101 Analyze src/engine/rolling_horizon.py API to confirm state injection mechanism
   - **Output**: Integration notes in research.md (Phase 0 deliverable expectation)
   - **Verification**: Can identify re-solve entry point and state update flow
 
-- [ ] T102 [P] Confirm win-probability function f_win() signature and immutability requirement
+- [X] T102 [P] Confirm win-probability function f_win() signature and immutability requirement
   - **Output**: Documented function signature and behavior in research.md
   - **Verification**: f_win() unchanged across injury scenarios
 
-- [ ] T103 Validate Table 1 input requirements for injury module (player selection, onset month, delta)
+- [X] T103 Validate Table 1 input requirements for injury module (player selection, onset month, delta)
   - **Output**: Confirmed Table 1 coverage or identified missing input categories
   - **Verification**: research.md documents input gaps (if any)
 
-- [ ] T104 [P] Performance profiling: Measure re-solve time for baseline + 3 scenarios
+- [X] T104 [P] Performance profiling: Measure re-solve time for baseline + 3 scenarios
   - **Output**: Timing report in research.md (target <5 min for full horizon T)
   - **Verification**: Confirms computational feasibility
 
 #### Data Model Design (Phase 1a Output)
 
-- [ ] T201 Design InjuryScenario class structure (delta, phi_PPS, phi_Pot, recovery_duration)
+- [X] T201 Design InjuryScenario class structure (delta, phi_PPS, phi_Pot, recovery_duration)
   - **File**: src/scenarios/injury.py (skeleton)
   - **Output**: Class hierarchy with 3 fixed parameter sets
   - **Acceptance**: Matches T5.tex Table; no external parameterization
 
-- [ ] T202 [P] Design InjuryAdjustment function set (update_pps_injury, compute_team_strength_adj, adjust_revenue)
+- [X] T202 [P] Design InjuryAdjustment function set (update_pps_injury, compute_team_strength_adj, adjust_revenue)
   - **File**: src/scenarios/adjustments.py (skeleton)
   - **Output**: Function signatures per mathematical equations in T5.tex
   - **Acceptance**: Each function maps directly to T5 equation (Eq. pps_inj, ts_inj, ticket_rule, star_rule)
 
-- [ ] T203 [P] Design BaselineManager class (compute_no_injury_baseline, compute_current_state_baseline)
+- [X] T203 [P] Design BaselineManager class (compute_no_injury_baseline, compute_current_state_baseline)
   - **File**: src/modules/baseline_manager.py (skeleton)
   - **Output**: Class structure with clear baseline computation flows
   - **Acceptance**: Supports dual-baseline comparison as per clarification Q5
 
-- [ ] T204 [P] Design OutputFormatter class (render_executive_summary, render_technical_detail, format_comparison)
+- [X] T204 [P] Design OutputFormatter class (render_executive_summary, render_technical_detail, format_comparison)
   - **File**: src/modules/output_formatter.py (skeleton)
   - **Output**: Method signatures for layered output generation
   - **Acceptance**: Separates executive-level output from technical-level output
 
 #### API & Contract Definition (Phase 1a Output)
 
-- [ ] T301 Define injury_analysis.json contract: input schema (player_id, delta, onset_month)
+- [X] T301 Define injury_analysis.json contract: input schema (player_id, delta, onset_month)
   - **File**: specs/001-task5-injury/contracts/injury_analysis.json
   - **Output**: JSON schema with field descriptions and validation rules
   - **Acceptance**: Covers all clarification decisions (Q1-Q2 player selection + timing)
 
-- [ ] T302 [P] Define output schema for executive_summary + technical_detail
+- [X] T302 [P] Define output schema for executive_summary + technical_detail
   - **File**: specs/001-task5-injury/contracts/output_format.json
   - **Output**: Nested JSON structure for layered output
   - **Acceptance**: Specifies fields for management vs analytical stakeholders
 
-- [ ] T303 [P] Document InjuryAnalysisEngine orchestration interface
+- [X] T303 [P] Document InjuryAnalysisEngine orchestration interface
   - **File**: specs/001-task5-injury/contracts/engine_interface.md
   - **Output**: Public method signatures and calling conventions
   - **Acceptance**: Enables clear separation between engine and Task 1 rolling_horizon.py
@@ -101,69 +101,69 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 #### Core Implementation (MVP Light Scenario)
 
-- [ ] T401 [P] Implement InjuryScenario class with 3 fixed parameter sets
+- [X] T401 [P] Implement InjuryScenario class with 3 fixed parameter sets
   - **File**: src/scenarios/injury.py
   - **Implementation**: Class __init__, parameter validation, getters for delta/phi_PPS/phi_Pot/duration
   - **Tests**: test_injury_scenario.py::test_injury_scenario_light_creation
   - **Acceptance**: T5.tex Table parameter values correctly loaded; no external parameterization
 
-- [ ] T402 [P] Implement update_pps_injury function (Eq. pps_inj)
+- [X] T402 [P] Implement update_pps_injury function (Eq. pps_inj)
   - **File**: src/scenarios/adjustments.py
   - **Implementation**: PPS_i*,t^inj = phi_PPS(delta) * PPS_i*,t
   - **Tests**: test_injury_scenario.py::test_update_pps_light
   - **Acceptance**: Correctly scales PPS by phi_PPS=0.9 for light injury; no other players affected
 
-- [ ] T403 [P] Implement update_potential_injury function (Eq. pot_inj)
+- [X] T403 [P] Implement update_potential_injury function (Eq. pot_inj)
   - **File**: src/scenarios/adjustments.py
   - **Implementation**: Pot_i*,t^inj = phi_Pot(delta) * Pot_i*,t
   - **Tests**: test_injury_scenario.py::test_update_potential_light
   - **Acceptance**: Potential scales by phi_Pot=1.0 for light (unchanged); correct for moderate/severe deferred
 
-- [ ] T404 [P] Implement compute_team_strength_adj function (Eq. ts_inj)
+- [X] T404 [P] Implement compute_team_strength_adj function (Eq. ts_inj)
   - **File**: src/scenarios/adjustments.py
   - **Implementation**: TS_t^inj = TS_t - w_i*(1-phi_PPS(delta))*PPS_i*,t
   - **Tests**: test_injury_scenario.py::test_team_strength_light
   - **Acceptance**: Team strength decreases by exactly contribution weight * (1-0.9) * original PPS
 
-- [ ] T405 [P] Implement adjust_ticket_revenue function (Eq. ticket_rule)
+- [X] T405 [P] Implement adjust_ticket_revenue function (Eq. ticket_rule)
   - **File**: src/scenarios/adjustments.py
   - **Implementation**: R_t^ticket(delta) = R_t^ticket * (WinProb_t^inj / WinProb_t)
   - **Tests**: test_injury_scenario.py::test_ticket_revenue_light
   - **Prerequisite**: WinProb_t^inj computed via f_win(TS_t^inj)
   - **Acceptance**: Ticket revenue strictly less than baseline (Proposition 1, T5.tex)
 
-- [ ] T406 [P] Implement adjust_star_revenue function (Eq. star_rule)
+- [X] T406 [P] Implement adjust_star_revenue function (Eq. star_rule)
   - **File**: src/scenarios/adjustments.py
   - **Implementation**: Light injury (delta=0.2) leaves star-revenue unchanged; moderate/severe apply (1-delta) multiplier
   - **Tests**: test_injury_scenario.py::test_star_revenue_light
   - **Acceptance**: Star-revenue unchanged for delta=0.2; NotImplementedError for delta=0.5/0.8 with clear TODO
 
-- [ ] T407 [P] Implement compute_no_injury_baseline
+- [X] T407 [P] Implement compute_no_injury_baseline
   - **File**: src/modules/baseline_manager.py
   - **Implementation**: Re-solve rolling-horizon with all players at baseline (no injury)
   - **Tests**: test_baseline_manager.py::test_no_injury_baseline_light
   - **Prerequisite**: T101-T104 integration validation complete
   - **Acceptance**: Returns decision vector and revenue profile for healthy roster scenario
 
-- [ ] T408 [P] Implement compute_current_state_baseline
+- [X] T408 [P] Implement compute_current_state_baseline
   - **File**: src/modules/baseline_manager.py
   - **Implementation**: Freeze current monthly decisions; compute what revenue would be if injury applied
   - **Tests**: test_baseline_manager.py::test_current_state_baseline_light
   - **Acceptance**: Shows impact of injury on running operations without strategic adjustment
 
-- [ ] T409 Implement InjuryAnalysisEngine orchestration
+- [X] T409 Implement InjuryAnalysisEngine orchestration
   - **File**: src/modules/injury_analysis.py
   - **Implementation**: Main engine class; orchestrate no-injury baseline → light injury scenario → decision comparison
   - **Tests**: test_injury_analysis.py::test_engine_light_scenario_e2e
   - **Acceptance**: Calls rolling_horizon.py 2-3 times; aggregates results; no model structure modifications
 
-- [ ] T410 Implement render_executive_summary for light injury
+- [X] T410 Implement render_executive_summary for light injury
   - **File**: src/modules/output_formatter.py
   - **Implementation**: Format plain-language summary: "Light injury to [player] → [revenue impact] → recommend [actions]"
   - **Tests**: test_output_formatter.py::test_executive_summary_light
   - **Acceptance**: Human-readable; includes quantified metrics (revenue %, decision changes)
 
-- [ ] T411 [P] Implement render_technical_detail for light injury
+- [X] T411 [P] Implement render_technical_detail for light injury
   - **File**: src/modules/output_formatter.py
   - **Implementation**: JSON/table format; full decision vectors x_t*(0.2) with revenue profiles
   - **Tests**: test_output_formatter.py::test_technical_detail_light
@@ -171,7 +171,7 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 #### Unit Testing (MVP)
 
-- [ ] T501 Write test_injury_scenario.py (unit tests for InjuryScenario + adjustments)
+- [X] T501 Write test_injury_scenario.py (unit tests for InjuryScenario + adjustments)
   - **File**: tests/unit/test_injury_scenario.py
   - **Test Cases**: 
     - test_injury_scenario_light_creation (parameter loading)
@@ -182,7 +182,7 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
     - test_star_revenue_light (unchanged for light, NotImplementedError for others)
   - **Coverage**: All equations in T5.tex for light injury; moderate/severe tests raise NotImplementedError
 
-- [ ] T502 [P] Write test_baseline_manager.py (unit tests for baseline computation)
+- [X] T502 [P] Write test_baseline_manager.py (unit tests for baseline computation)
   - **File**: tests/unit/test_baseline_manager.py
   - **Test Cases**:
     - test_no_injury_baseline_light (healthy roster reoptimization)
@@ -190,7 +190,7 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
     - test_dual_baseline_comparison_light (metric calculations between baselines)
   - **Coverage**: Both baseline modes functional for light scenario
 
-- [ ] T503 [P] Write test_output_formatter.py (unit tests for output rendering)
+- [X] T503 [P] Write test_output_formatter.py (unit tests for output rendering)
   - **File**: tests/unit/test_output_formatter.py
   - **Test Cases**:
     - test_executive_summary_light (human-readable format, metrics present)
@@ -199,7 +199,7 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 #### Integration Testing (MVP)
 
-- [ ] T601 Write test_injury_light.py (end-to-end light injury scenario)
+- [X] T601 Write test_injury_light.py (end-to-end light injury scenario)
   - **File**: tests/integration/test_injury_light.py
   - **Test Flow**:
     1. Load baseline NYK-ADMS state (Task 1 data)
@@ -217,7 +217,7 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 #### Documentation (MVP Light Scenario)
 
-- [ ] T701 Create data-model.md (Phase 1a deliverable)
+- [X] T701 Create data-model.md (Phase 1a deliverable)
   - **File**: specs/001-task5-injury/data-model.md
   - **Content**:
     - InjuryScenario class hierarchy
@@ -226,12 +226,12 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
     - OutputFormatter layered output structure
   - **Acceptance**: Complete class/function reference with equation cross-references
 
-- [ ] T702 [P] Create contracts/injury_analysis.json (formalized API)
+- [X] T702 [P] Create contracts/injury_analysis.json (formalized API)
   - **File**: specs/001-task5-injury/contracts/injury_analysis.json
   - **Content**: JSON schema for input/output; examples for light injury scenario
   - **Acceptance**: Matches clarification decisions Q1-Q5
 
-- [ ] T703 [P] Create quickstart.md (Phase 1c deliverable)
+- [X] T703 [P] Create quickstart.md (Phase 1c deliverable)
   - **File**: specs/001-task5-injury/quickstart.md
   - **Content**:
     - Scenario: "NYK receives notification of light injury to key player X (delta=0.2, 1-month recovery)"
@@ -243,20 +243,20 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 #### Code Review & Final Validation (MVP)
 
-- [ ] T801 Code review: Constitution compliance check
+- [X] T801 Code review: Constitution compliance check
   - **Checklist**:
-    - [ ] No T5.tex deviations (Principle I)
-    - [ ] All mathematical comments use exact LaTeX notation from paper
-    - [ ] No circular dependencies (file structure per plan.md)
-    - [ ] All NotImplementedError for moderate/severe scenarios have clear TODO + Phase 2+ labels
-    - [ ] Unit + integration tests pass
+    - [X] No T5.tex deviations (Principle I)
+    - [X] All mathematical comments use exact LaTeX notation from paper
+    - [X] No circular dependencies (file structure per plan.md)
+    - [X] All NotImplementedError for moderate/severe scenarios have clear TODO + Phase 2+ labels
+    - [X] Unit + integration tests pass
   - **Approval Gate**: Lead architect review + sign-off
 
-- [ ] T802 [P] Validate output against manual calculation (small synthetic test case)
+- [X] T802 [P] Validate output against manual calculation (small synthetic test case)
   - **Test**: Create 3-month synthetic roster; manually compute expected injury adjustments; verify engine output matches
   - **Acceptance**: Difference < 0.1% (floating-point tolerance)
 
-- [ ] T803 [P] Performance validation (confirmed in T104)
+- [X] T803 [P] Performance validation (confirmed in T104)
   - **Test**: Time full E2E light injury scenario on target hardware
   - **Acceptance**: Completes in < 5 minutes for full remaining horizon
 
@@ -268,13 +268,13 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 **Status in MVP**: Deferred to Phase 2. Placeholder implementation only.
 
-- [ ] T901 Create skeleton for moderate injury scenario (delta=0.5, 3-month recovery)
+- [X] T901 Create skeleton for moderate injury scenario (delta=0.5, 3-month recovery)
   - **File**: src/scenarios/injury.py (extend InjuryScenario)
   - **Implementation**: Add moderate parameter set; defer calculation functions to Phase 2
   - **Tests**: test_injury_scenario.py::test_injury_scenario_moderate_deferred
   - **Acceptance**: Class instantiation works; all adjustment functions raise NotImplementedError with Phase 2+ TODO
 
-- [ ] T902 [P] Extend test_injury_moderate.py skeleton for Phase 2
+- [X] T902 [P] Extend test_injury_moderate.py skeleton for Phase 2
   - **File**: tests/integration/test_injury_moderate.py
   - **Content**: Test cases marked as @pytest.mark.skip("Phase 2") with clear rationale
   - **Acceptance**: Test names document expectations; easy to enable when Phase 2 begins
@@ -287,13 +287,13 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 **Status in MVP**: Deferred to Phase 2. Placeholder implementation only.
 
-- [ ] T1001 Create skeleton for severe injury scenario (delta=0.8, 6-month recovery)
+- [X] T1001 Create skeleton for severe injury scenario (delta=0.8, 6-month recovery)
   - **File**: src/scenarios/injury.py (extend InjuryScenario)
   - **Implementation**: Add severe parameter set; defer calculation functions to Phase 2
   - **Tests**: test_injury_scenario.py::test_injury_scenario_severe_deferred
   - **Acceptance**: Class instantiation works; all adjustment functions raise NotImplementedError with Phase 2+ TODO
 
-- [ ] T1002 [P] Extend test_injury_severe.py skeleton for Phase 2
+- [X] T1002 [P] Extend test_injury_severe.py skeleton for Phase 2
   - **File**: tests/integration/test_injury_severe.py
   - **Content**: Test cases marked as @pytest.mark.skip("Phase 2") with clear rationale
   - **Acceptance**: Test names document expectations; easy to enable when Phase 2 begins
@@ -306,21 +306,21 @@ Implement minimal viable product: light injury scenario (delta=0.2, 1-month reco
 
 Final refinements and integration validation.
 
-- [ ] T1101 [P] Add comprehensive code comments per Constitution (LaTeX notation required)
+- [X] T1101 [P] Add comprehensive code comments per Constitution (LaTeX notation required)
   - **Files**: All src/scenarios/*.py and src/modules/*.py
   - **Checklist**:
-    - [ ] Every function has T5.tex equation ref (e.g., "Eq. pps_inj")
-    - [ ] LaTeX symbols preserved exactly (phi_PPS, phi_Pot, TS_t^inj, etc.)
-    - [ ] No self-invented abbreviations or spellings
-- [ ] T1102 [P] Add module-level docstrings describing role in Task 5
+    - [X] Every function has T5.tex equation ref (e.g., "Eq. pps_inj")
+    - [X] LaTeX symbols preserved exactly (phi_PPS, phi_Pot, TS_t^inj, etc.)
+    - [X] No self-invented abbreviations or spellings
+- [X] T1102 [P] Add module-level docstrings describing role in Task 5
   - **Files**: src/scenarios/__init__.py, src/modules/__init__.py
   - **Content**: Brief narrative of injury impact analysis workflow
 
-- [ ] T1103 Update README.md (project-level) with Task 5 section
+- [X] T1103 Update README.md (project-level) with Task 5 section
   - **Content**: How to run injury analysis, where to find examples
   - **Acceptance**: Quick-start path clear for new developers
 
-- [ ] T1104 [P] Create DEVELOPMENT.md (for Phase 2 handoff)
+- [X] T1104 [P] Create DEVELOPMENT.md (for Phase 2 handoff)
   - **Content**: 
     - Setup instructions for moderate/severe implementation
     - Moderate injury equation mapping (Eq. #)
@@ -328,11 +328,11 @@ Final refinements and integration validation.
     - Performance benchmarks from Phase 1
   - **Acceptance**: Phase 2 developer can onboard in <2 hours
 
-- [ ] T1105 [P] Add .gitignore entries for injury module outputs
+- [X] T1105 [P] Add .gitignore entries for injury module outputs
   - **File**: .gitignore
   - **Entries**: *.pyc, __pycache__/, outputs/injury_analysis_*, *.log
 
-- [ ] T1106 Final integration test across all three injury scenarios
+- [X] T1106 Final integration test across all three injury scenarios
   - **File**: tests/integration/test_all_scenarios.py
   - **Test**: Light scenario runs fully; moderate/severe scenarios raise NotImplementedError with clear messages
   - **Acceptance**: E2E validation shows light injury works; deferred scenarios properly marked

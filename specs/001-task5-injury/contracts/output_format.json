@@ -1,0 +1,120 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "InjuryAnalysisOutput",
+  "description": "Task 5 伤病分析输出 Schema - 分层输出 (Q4 clarification)",
+  "type": "object",
+  "properties": {
+    "executive_summary": {
+      "type": "object",
+      "description": "管理层摘要 - 关键影响和建议",
+      "properties": {
+        "scenario_name": {
+          "type": "string",
+          "description": "场景名称 (轻伤/中伤/重伤)"
+        },
+        "injured_player": {
+          "type": "string",
+          "description": "受伤球员名称"
+        },
+        "recovery_period": {
+          "type": "string",
+          "description": "恢复期描述"
+        },
+        "revenue_impact_summary": {
+          "type": "string",
+          "description": "收入影响文字描述"
+        },
+        "revenue_impact_pct": {
+          "type": "number",
+          "description": "收入影响百分比"
+        },
+        "win_prob_impact": {
+          "type": "number",
+          "description": "胜率影响百分比"
+        },
+        "key_recommendations": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "关键建议列表"
+        },
+        "action_items": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "行动项"
+        }
+      }
+    },
+    "technical_detail": {
+      "type": "object",
+      "description": "技术细节 - 完整决策向量和收入概况",
+      "properties": {
+        "scenario": {
+          "type": "object",
+          "description": "场景参数",
+          "properties": {
+            "severity": {"type": "string"},
+            "delta": {"type": "number"},
+            "phi_PPS": {"type": "number"},
+            "phi_Pot": {"type": "number"},
+            "recovery_months": {"type": "integer"}
+          }
+        },
+        "monthly_decisions": {
+          "type": "array",
+          "description": "月度决策向量 x_t*(delta)"
+        },
+        "monthly_revenues": {
+          "type": "array",
+          "items": {"type": "number"},
+          "description": "月度收入 ($M)"
+        },
+        "monthly_win_probs": {
+          "type": "array",
+          "items": {"type": "number"},
+          "description": "月度胜率"
+        },
+        "baseline_comparison": {
+          "type": "object",
+          "description": "双基线比较指标 (Q5 clarification)",
+          "properties": {
+            "no_injury_revenue": {"type": "number"},
+            "current_state_revenue": {"type": "number"},
+            "injury_revenue": {"type": "number"},
+            "absolute_impact_pct": {"type": "number"},
+            "relative_impact_pct": {"type": "number"}
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "executive_summary": {
+        "scenario_name": "轻伤场景",
+        "injured_player": "Jalen Brunson",
+        "recovery_period": "1 个月",
+        "revenue_impact_summary": "预计损失 $5.0M",
+        "revenue_impact_pct": -5.0,
+        "win_prob_impact": -3.0,
+        "key_recommendations": ["维持当前运营策略"],
+        "action_items": ["监控恢复进度"]
+      },
+      "technical_detail": {
+        "scenario": {
+          "severity": "light",
+          "delta": 0.2,
+          "phi_PPS": 0.9,
+          "phi_Pot": 1.0,
+          "recovery_months": 1
+        },
+        "monthly_revenues": [95.0],
+        "monthly_win_probs": [0.48],
+        "baseline_comparison": {
+          "no_injury_revenue": 100.0,
+          "injury_revenue": 95.0,
+          "absolute_impact_pct": -5.0
+        }
+      }
+    }
+  ]
+}
