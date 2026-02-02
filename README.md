@@ -64,25 +64,43 @@ conda activate mcm
 python scripts/main/run_engine.py --months 12 --scenarios 100
 
 # 问题2: 球员获取策略 - 完整12个月分析
-python scripts/main/run_acquisition.py --months 12 --verbose
+python scripts/main/run_acquisition.py --months 12
 
-# 问题3: NBA扩军影响分析 - 运行所有场景对比
+# 问题3: NBA扩军影响分析 - 运行基线 + 三场景对比（BOS/NYC/MIN）
 python scripts/main/run_expansion.py --months 12 --scenario ALL
 
-# 问题4: 媒体策略优化 - 完整12个月分析
-python scripts/main/run_media_strategy.py --months 12 --verbose
+# 问题4: 媒体策略优化 - 完整12个月分析，100场景
+python scripts/main/run_media_strategy.py --months 12 --scenarios 100
 
-# 问题5: 球员伤病影响量化 - 分析P01所有伤病等级
-python scripts/main/run_injury.py --player P01 --all --report
+# 问题5: 球员伤病影响量化 - 所有伤病等级，生成报告
+python scripts/main/run_injury.py --all --report
 ```
 
-**通用命令行参数：**
+**快速测试模式（用于调试，~30秒完成）：**
 
-| 参数            | 简写   | 说明                               | 默认值 |
-| --------------- | ------ | ---------------------------------- | ------ |
-| `--months`    | `-m` | 运行月数                           | 12     |
-| `--verbose`   | `-v` | 详细日志输出                       | False  |
-| `--fast`      | `-f` | 快速模式（用于调试，减少网格点和场景数） | False  |
+```bash
+# 各问题只需加 --fast 标志，自动切换为：3个w值, 10场景, 2个月
+python scripts/main/run_engine.py --fast
+python scripts/main/run_acquisition.py --fast
+python scripts/main/run_expansion.py --fast
+python scripts/main/run_media_strategy.py --fast
+python scripts/main/run_injury.py --fast
+```
+
+**单个命令行参数说明：**
+
+| 参数            | 脚本                 | 说明                               | 默认值 |
+| --------------- | -------------------- | ---------------------------------- | ------ |
+| `--months/-m`   | 全部                 | 运行月数                           | 12     |
+| `--scenarios/-s` | run_engine/run_media | 场景数量（数值越大越精确，耗时越长） | 100    |
+| `--step`        | run_engine          | w网格搜索步长 (0.01-0.1精细，0.5快速) | 0.1   |
+| `--fast`        | 全部                 | 快速模式：减少场景数和网格点数     | False  |
+| `--scenario`    | run_expansion       | 扩军场景选择 (BOS/NYC/MIN/ALL)     | ALL    |
+| `--player/-p`   | run_injury          | 球员ID (如 P01, P02)               | P01    |
+| `--severity/-s` | run_injury          | 伤病严重程度 (light/moderate/severe) | light  |
+| `--all/-a`      | run_injury          | 分析所有三种伤病等级               | False  |
+| `--report/-r`   | run_injury          | 生成详细报告含图表                 | False  |
+| `--list`        | run_injury          | 列出所有可分析球员                 | False  |
 
 ## 参数配置与调试
 

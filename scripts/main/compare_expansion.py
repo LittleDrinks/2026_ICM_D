@@ -4,39 +4,79 @@
 Q1 vs Q3 对比分析脚本
 
 输出扩军影响的具体数值差异，生成可用于论文的对比表格。
+
+注意: 这是一个简化版对比脚本，专门用于 Q1 (基线) vs Q3 (扩军) 的数值对比。
+      完整的三场景分析请使用 run_expansion.py
 """
 
 import sys
+import logging
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
+# 项目根目录
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+
 import numpy as np
 from datetime import datetime
-from run_shared import (
-    BaseConfig,
-    convert_config_to_params,
+from config_factory import (
+    UnifiedConfig,
+    create_input_parameters,
     create_initial_state,
-    setup_engine,
-    generate_scenario_set,
+    create_engine,
+    generate_scenarios,
 )
 from src.core.params import ExpansionParameters
+from src.utils.optimization_logger import OptimizationLogger
+
+
+def setup_logging(log_file: Path):
+    """配置 NYK-ADMS 求解器日志写入同一文件"""
+    nyk_logger = logging.getLogger('NYK-ADMS')
+    nyk_logger.setLevel(logging.INFO)
+    nyk_logger.handlers.clear()
+    
+    file_handler = logging.FileHandler(log_file, encoding='utf-8')
+    file_handler.setLevel(logging.INFO)
+    file_handler.setFormatter(logging.Formatter('[%(asctime)s] [%(name)s] %(message)s', datefmt='%H:%M:%S'))
+    nyk_logger.addHandler(file_handler)
 
 
 def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = True):
     """
     运行 Q1 (基线) vs Q3 (扩军) 对比
+    
+    Args:
+        n_months: 对比月数
+        fast: 快速模式
+        save_report: 是否保存报告
     """
-    print("\n" + "=" * 80)
-    print("  NYK-ADMS: Q1 (基线) vs Q3 (扩军) 对比分析")
-    print("=" * 80)
+    # 初始化日志系统 (console=False, 只写文件)
+    logger = OptimizationLogger(
+        log_dir=str(PROJECT_ROOT / 'outputs' / 'logs'),
+        prefix='T3_compare',
+        console=False,
+        file=True,
+    )
+    
+    # 配置求解器日志写入同一文件
+    if logger.log_path:
+        setup_logging(logger.log_path)
+    
+    # 控制台: 开始
+    print(f"[开始] Q1 vs Q3 扩军对比分析 ({n_months}个月)")
+    if logger.log_path:
+        print(f"[日志] {logger.log_path}")
+    
+    logger.section("Q1 vs Q3 扩军对比分析")
     
     # 配置
-    config = BaseConfig()
+    config = UnifiedConfig()
     if fast:
         config.w_grid_step = 0.5
         config.n_scenarios = 10
         n_months = min(n_months, 3)
-        print(f"\n[快速模式] w_step=0.5, n_scenarios=10, months={n_months}")
+        logger.info(f"快速模式: w_step=0.5, n_scenarios=10, months={n_months}")
     
     # 扩军参数 (参考论文 Table 3)
     expansion_params = ExpansionParameters(
@@ -52,21 +92,24 @@ def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = Tru
     )
     
     # 创建两个引擎：Q1 (无扩军) vs Q3 (有扩军)
-    print("\n[1] 初始化两个引擎...")
+    print("  [1/3] 初始化两个引擎...")
+    logger.info("初始化两个引擎: Q1 (无扩军) vs Q3 (扩军)")
     
-    params_q1 = convert_config_to_params(config, expansion_params=ExpansionParameters(ENABLED=False))
-    params_q3 = convert_config_to_params(config, expansion_params=expansion_params)
+    params_q1 = create_input_parameters(config, expansion_params=ExpansionParameters(ENABLED=False))
+    params_q3 = create_input_parameters(config, expansion_params=expansion_params)
     
     initial_state = create_initial_state(config)
     
-    engine_q1 = setup_engine(params_q1, verbose=False)
-    engine_q3 = setup_engine(params_q3, verbose=False)
+    engine_q1 = create_engine(params_q1, verbose=False)
+    engine_q3 = create_engine(params_q3, verbose=False)
     
-    scenarios_q1 = generate_scenario_set(engine_q1, initial_state, config.random_seed)
-    scenarios_q3 = generate_scenario_set(engine_q3, initial_state, config.random_seed)
+    scenarios_q1 = generate_scenarios(engine_q1, initial_state, config.random_seed)
+    scenarios_q3 = generate_scenarios(engine_q3, initial_state, config.random_seed)
+    
+    logger.info(f"场景数: Q1={scenarios_q1.size}, Q3={scenarios_q3.size}")
     
     # 运行对比
-    print(f"\n[2] 运行 {n_months} 个月对比优化...")
+    print(f"  [2/3] 运行 {n_months} 个月对比优化...")
     
     results_q1 = []
     results_q3 = []
@@ -76,9 +119,6 @@ def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = Tru
     
     # 收集详细数据
     monthly_data = []
-    
-    print(f"\n{'月份':^6} | {'Q1: J*':^10} | {'Q1: E[π]':^10} | {'Q3: J*':^10} | {'Q3: E[π]':^10} | {'Δπ':^10}")
-    print("-" * 70)
     
     for t in range(n_months):
         state_q1.t = t
@@ -107,7 +147,7 @@ def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = Tru
             'delta_profit': delta_profit,
         })
         
-        print(f"  {t+1:^4} | {r1.objective_value:^10.2f} | ${r1.expected_profit:^9.1f}M | {r3.objective_value:^10.2f} | ${r3.expected_profit:^9.1f}M | ${delta_profit:+.2f}M")
+        logger.info(f"月{t+1}: Q1利润=${r1.expected_profit:.2f}M, Q3利润=${r3.expected_profit:.2f}M, Δ=${delta_profit:+.2f}M")
         
         # 状态转移 (用相同的场景实现)
         realized_scenario = np.random.randint(0, scenarios_q1.size)
@@ -117,10 +157,6 @@ def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = Tru
             state_q3 = engine_q3.step(state_q3, r3.decision, realized_scenario)
     
     # 汇总
-    print("\n" + "=" * 80)
-    print("  汇总对比")
-    print("=" * 80)
-    
     feasible_q1 = [r for r in results_q1 if r.is_feasible]
     feasible_q3 = [r for r in results_q3 if r.is_feasible]
     
@@ -135,35 +171,38 @@ def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = Tru
     
     delta_total = total_q3 - total_q1
     delta_annual = delta_total * (12 / n_months)  # 年化
-    
-    print(f"\n  Q1 (基线 - 无扩军):")
-    print(f"    累计期望利润: ${total_q1:.2f}M")
-    print(f"    月均利润: ${avg_q1:.2f}M")
-    print(f"    月均CVaR: ${cvar_q1:.2f}M")
-    
-    print(f"\n  Q3 (扩军情景):")
-    print(f"    累计期望利润: ${total_q3:.2f}M")
-    print(f"    月均利润: ${avg_q3:.2f}M")
-    print(f"    月均CVaR: ${cvar_q3:.2f}M")
-    
-    print(f"\n  扩军影响:")
-    print(f"    累计差异 (Δπ): ${delta_total:+.2f}M ({n_months}个月)")
-    print(f"    年化影响: ${delta_annual:+.2f}M/年")
     pct_change = (total_q3/total_q1-1)*100 if total_q1 != 0 else 0
-    print(f"    影响幅度: {pct_change:+.1f}%")
+    
+    print(f"        Q1利润: ${total_q1:.1f}M, Q3利润: ${total_q3:.1f}M, Δ: ${delta_total:+.1f}M")
+    
+    # 记录汇总到日志
+    logger.section("汇总结果")
+    logger.summary("Q1 (基线)", {
+        '累计利润': f'${total_q1:.2f}M',
+        '月均利润': f'${avg_q1:.2f}M',
+        '月均CVaR': f'${cvar_q1:.2f}M',
+    })
+    logger.summary("Q3 (扩军)", {
+        '累计利润': f'${total_q3:.2f}M',
+        '月均利润': f'${avg_q3:.2f}M',
+        '月均CVaR': f'${cvar_q3:.2f}M',
+    })
+    logger.summary("扩军影响", {
+        '累计差异': f'${delta_total:+.2f}M',
+        '年化影响': f'${delta_annual:+.2f}M/年',
+        '影响幅度': f'{pct_change:+.1f}%',
+    })
     
     # 扩军影响拆解 (理论值)
-    print(f"\n  [理论影响拆解]")
     n0, n1 = 30, 32
     dilution = (1 + 0.06 * (n1-n0)/n0) * (n0/n1)
-    print(f"    1. TV稀释因子: {dilution:.4f} (收入变为 {dilution*100:.1f}%)")
-    print(f"    2. 竞争密度: Φ_comp = 1 + 0.2 × (32-30)/30 = {1 + 0.2*(2/30):.4f}")
-    print(f"    3. 差旅成本增加: 12000km × $12/1000km = $144/年")
-    print(f"    4. 选秀风险: 8%概率失去保护外球员")
+    logger.info(f"TV稀释因子: {dilution:.4f}")
+    logger.info(f"竞争密度: {1 + 0.2*(2/30):.4f}")
     
     # 生成报告
     if save_report:
-        report_path = Path(__file__).parent.parent.parent / "outputs" / "reports" / "q1_vs_q3_comparison.md"
+        print(f"  [3/3] 生成报告...")
+        report_path = PROJECT_ROOT / "outputs" / "reports" / "T3_q1_vs_q3_comparison.md"
         report_path.parent.mkdir(parents=True, exist_ok=True)
         
         report = f"""# Q1 vs Q3 扩军影响对比分析
@@ -246,17 +285,21 @@ def run_comparison(n_months: int = 6, fast: bool = True, save_report: bool = Tru
         
         with open(report_path, 'w', encoding='utf-8') as f:
             f.write(report)
-        print(f"\n  报告已保存: {report_path}")
+        logger.info(f"报告已保存: {report_path}")
     
+    # 控制台: 完成
+    print(f"[完成] Q1 vs Q3 对比 -> 报告: {report_path}")
+    
+    logger.section("对比完成")
+    logger.close()
     return results_q1, results_q3, delta_annual, monthly_data
 
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Q1 vs Q3 对比")
+    parser = argparse.ArgumentParser(description="Q1 vs Q3 扩军对比")
     parser.add_argument("--months", "-m", type=int, default=6, help="月数")
     parser.add_argument("--fast", action="store_true", help="快速模式")
     args = parser.parse_args()
     
     run_comparison(n_months=args.months, fast=args.fast)
-    print("\n对比完成!")

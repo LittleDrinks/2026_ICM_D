@@ -123,11 +123,6 @@ def run_media_optimization(
         file=True,
     )
     
-    # 控制台输出: 开始 + 日志位置
-    print(f'[开始] 媒体战略优化 ({n_months}个月)')
-    if logger.log_path:
-        print(f'[日志] {logger.log_path}')
-    
     # 运行滚动时域优化
     results: List[MediaOptimizationResult] = []
     state = initial_state.copy()
@@ -355,9 +350,6 @@ def run_media_optimization(
             ))
     
     total_time = time.time() - total_start
-    
-    # 控制台输出: 完成
-    print(f'[完成] 媒体战略优化 ({total_time:.1f}s)')
     
     # 关闭日志器
     logger.close()
@@ -659,7 +651,6 @@ def main():
     parser.add_argument('--scenarios', '-n', type=int, default=100, help='场景数量')
     parser.add_argument('--step', '-s', type=float, default=0.1, help='w 网格搜索步长')
     parser.add_argument('--fast', action='store_true', help='快速模式: 2月, 10场景, w步长0.5')
-    parser.add_argument('--verbose', '-v', action='store_true', help='详细输出')
     parser.add_argument('--seed', type=int, default=42, help='随机种子')
     
     args = parser.parse_args()
@@ -693,7 +684,7 @@ def main():
         n_scenarios=n_scenarios,
         w_step=w_step,
         seed=args.seed,
-        verbose=args.verbose,
+        verbose=False,
     )
     total_time = time.time() - total_start
     

@@ -424,7 +424,6 @@ def run_expansion_optimization(config: UnifiedConfig, n_months: int = 12, verbos
 def main():
     parser = argparse.ArgumentParser(description="NYK-ADMS Problem 3: 扩军模拟 (三场景对比)")
     parser.add_argument("--months", "-m", type=int, default=12, help="优化月数")
-    parser.add_argument("--verbose", "-v", action="store_true", help="详细输出")
     parser.add_argument("--fast", action="store_true", help="快速模式")
     parser.add_argument("--no-expansion", action="store_true", help="禁用扩军（仅运行基线）")
     parser.add_argument("--scenario", type=str, choices=['BOS', 'NYC', 'MIN', 'ALL'], 
@@ -447,14 +446,14 @@ def main():
         if args.scenario == 'ALL':
             # 运行完整三场景对比（包含基线）
             result = run_expansion_optimization(
-                config, n_months=args.months, verbose=args.verbose
+                config, n_months=args.months, verbose=False
             )
         else:
             # 运行单个场景
             print(f"[开始] 扩军模拟 ({args.months}个月, {args.scenario})")
             result = run_single_scenario(
                 config, args.scenario, n_months=args.months, 
-                verbose=args.verbose
+                verbose=False
             )
             print(f"[完成] 场景 {args.scenario}: 利润 ${result.total_profit:.1f}M")
         

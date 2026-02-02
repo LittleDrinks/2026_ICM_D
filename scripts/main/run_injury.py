@@ -749,17 +749,9 @@ def main():
         action="store_true",
         help="列出所有可分析的球员"
     )
-    parser.add_argument(
-        "--quiet", "-q",
-        action="store_true",
-        help="静默模式"
-    )
     
     args = parser.parse_args()
     config = CONFIG
-    
-    if args.quiet:
-        config.verbose = False
     
     # 快速模式配置
     if args.fast:

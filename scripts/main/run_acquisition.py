@@ -284,7 +284,6 @@ def run_acquisition_optimization(config: UnifiedConfig, n_months: int = 12, verb
 def main():
     parser = argparse.ArgumentParser(description="NYK-ADMS Problem 2: 球员获取策略")
     parser.add_argument("--months", "-m", type=int, default=12, help="优化月数")
-    parser.add_argument("--verbose", "-v", action="store_true", help="详细模式")
     parser.add_argument("--fast", action="store_true", help="快速模式")
     args = parser.parse_args()
     
@@ -298,7 +297,7 @@ def main():
         args.months = min(args.months, 2)  # 最多2个月
     
     try:
-        results = run_acquisition_optimization(config, n_months=args.months, verbose=args.verbose)
+        results = run_acquisition_optimization(config, n_months=args.months, verbose=False)
     except Exception as e:
         print(f"[错误] {e}")
         import traceback
