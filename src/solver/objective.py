@@ -134,7 +134,18 @@ def compute_scenario_profit(
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
     
     # 2. 胜场预测
-    wins = wins_from_strength(ts_adj, a0=params.a0, a1=params.a1)
+    # Task 3: 如果有扩军参数，传递给 wins_from_strength 使用 Logistic 模型
+    exp_params = getattr(params, 'expansion_params', None)
+    exp_context = getattr(params, 'expansion_context', None) or {}
+    current_year = exp_context.get('current_year', 2026) if exp_context else 2026
+    
+    wins = wins_from_strength(
+        ts_adj, 
+        a0=params.a0, 
+        a1=params.a1,
+        expansion_params=exp_params,
+        current_year=current_year,
+    )
     
     # 3. 应用宏观冲击和需求冲击
     adjusted_market = state.market.market_saturation * scenario.demand_shock
@@ -238,7 +249,18 @@ def compute_scenario_perf(
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
     
     # 胜场预测
-    wins = wins_from_strength(ts_adj, a0=params.a0, a1=params.a1)
+    # Task 3: 如果有扩军参数，传递给 wins_from_strength 使用 Logistic 模型
+    exp_params = getattr(params, 'expansion_params', None)
+    exp_context = getattr(params, 'expansion_context', None) or {}
+    current_year = exp_context.get('current_year', 2026) if exp_context else 2026
+    
+    wins = wins_from_strength(
+        ts_adj, 
+        a0=params.a0, 
+        a1=params.a1,
+        expansion_params=exp_params,
+        current_year=current_year,
+    )
     
     # f_perf 映射: 使用竞争力 S_sat 作为绩效
     # S_sat = K / (1 + exp(-r * (Wins - W0)))

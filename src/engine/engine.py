@@ -27,6 +27,11 @@ from src.models.performance import (
     wins_from_strength,
 )
 from src.models.finance import compute_total_revenue, compute_total_cost
+from src.models.finance.expansion import (
+    EXPANSION_SCENARIOS,
+    get_expansion_context_for_scenario,
+    compute_competition_density_multiplier,
+)
 
 # 从策略模块导入获取引擎 (T006)
 from src.strategies.acquisition import AcquisitionEngineResult, run_acquisition_engine
@@ -123,48 +128,61 @@ class NYKADMSEngine:
             rho_sigma=np.full(n_players, rho_sigma),
         )
     
-    def _initialize_expansion_context(self, params: ExpansionParameters) -> Dict[str, Any]:
+    def _initialize_expansion_context(
+        self,
+        params: ExpansionParameters,
+        scenario_name: str = 'DEFAULT',
+    ) -> Dict[str, Any]:
         """
         初始化扩军上下文 (FR-003, FR-004)
         
-        计算:
+        根据 T3.tex 论文定义的三个场景 (BOS/NYC/MIN) 生成完整上下文:
         1. 差旅距离增量 delta_dist_km
-        2. 竞争密度增量 (N_near)
+        2. 竞争密度 (N_near)
+        3. 竞争密度乘数 phi_comp
+        4. 日程强度调整
+        
+        Args:
+            params: 扩军参数
+            scenario_name: 场景名称 ('BOS', 'NYC', 'MIN', 或 'DEFAULT')
+            
+        Returns:
+            Dict: 完整的扩军上下文
         """
-        context = {}
-        
-        # 1. 差旅距离增量 (Estimate: Knicks to Seattle/Vegas)
-        # 假设: 每年增加 ~12,000 km (2个客场之旅 x 往返3000km x 2队)
-        # 这是一个简化估计，实际上应基于日程表生成
-        context['delta_dist_km'] = 12000.0
-        
-        # 2. 竞争密度 (Competition Density)
-        # 假设员工/赞助商竞争是基于全联盟的 (League-wide pool)
-        # N_near_base = 30 -> N_near_new = 32
-        context['n_near_base'] = params.N_0
-        context['n_near_new'] = params.N_0 + params.NEW_TEAMS_COUNT
-        
-        return context
+        return get_expansion_context_for_scenario(
+            scenario_name=scenario_name,
+            params=params,
+            current_year=2026,
+        )
 
-    def load_inputs(self, inputs: InputParameters) -> None:
+    def load_inputs(self, inputs: InputParameters, expansion_scenario: str = 'DEFAULT') -> None:
         """
         加载输入参数
         
         Args:
             inputs: Table 1 必需输入参数
+            expansion_scenario: T3 扩军场景 ('BOS', 'NYC', 'MIN', 或 'DEFAULT')
         """
         errors = inputs.validate()
         if errors:
             raise ValueError(f"输入参数验证失败: {errors}")
         
         self.params = inputs
+        self.expansion_scenario = expansion_scenario
         
         # Task 3: 扩军配置注入
         if inputs.expansion.ENABLED:
             inputs.configurable.expansion_params = inputs.expansion
-            inputs.configurable.expansion_context = self._initialize_expansion_context(inputs.expansion)
+            inputs.configurable.expansion_context = self._initialize_expansion_context(
+                inputs.expansion, 
+                scenario_name=expansion_scenario,
+            )
             if self.config.verbose:
-                print(f"[NYK-ADMS] 扩军模式已启用! (Context: {inputs.configurable.expansion_context})")
+                ctx = inputs.configurable.expansion_context
+                print(f"[NYK-ADMS] 扩军模式已启用!")
+                print(f"    场景: {ctx.get('scenario', 'DEFAULT')} - {ctx.get('description', '')}")
+                print(f"    差旅增量: {ctx.get('delta_dist_km', 0):.0f} km/年")
+                print(f"    竞争密度: phi_comp = {ctx.get('phi_comp', 1.0):.3f}")
         
         # 从输入参数创建 BundleConfig（包含GPU配置）
         bundle_config = BundleConfig(
@@ -337,20 +355,50 @@ class NYKADMSEngine:
             win_rate_recent=state.chemistry.win_rate_recent,
         )
         ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+        
+        # Task 3: 提取扩军参数用于 Logistic 胜率模型
+        exp_params = None
+        exp_context = None
+        current_year = 2026
+        if self.params.expansion and self.params.expansion.ENABLED:
+            exp_params = self.params.expansion
+            # 使用在 load_inputs 中已初始化的场景上下文
+            base_context = getattr(self.params.configurable, 'expansion_context', None) or {}
+            current_year = base_context.get('current_year', 2026)
+            
+            # phi_comp 已在场景初始化时计算好
+            phi_comp = base_context.get('phi_comp', 1.0)
+            
+            # 计算基线饱和度 (无扩军时的 s_sat) 用于 delta_sat
+            from src.models.performance import compute_saturation
+            baseline_wins = wins_from_strength(
+                ts_adj, 
+                a0=self.params.configurable.a0, 
+                a1=self.params.configurable.a1,
+                expansion_params=None,  # 不使用扩军模型
+            )
+            baseline_s_sat = compute_saturation(baseline_wins)
+            
+            exp_context = {
+                'current_year': current_year,
+                'phi_comp': phi_comp,
+                'baseline_s_sat': baseline_s_sat,
+                'n_current': exp_params.N_0 + exp_params.NEW_TEAMS_COUNT,
+                'delta_dist_km': base_context.get('delta_dist_km', 0.0),
+                'scenario': base_context.get('scenario', 'DEFAULT'),
+                'schedule_strength_adj': base_context.get('schedule_strength_adj', 0.0),
+            }
+        
         wins = wins_from_strength(
             ts_adj,
             a0=self.params.configurable.a0,
             a1=self.params.configurable.a1,
+            expansion_params=exp_params,
+            current_year=current_year,
         )
         
         # 计算收入和成本
-        # Task 3: 应用扩军参数
-        exp_params = None
-        exp_context = None
-        if self.params.expansion and self.params.expansion.ENABLED:
-            exp_params = self.params.expansion
-            exp_context = getattr(self.params.configurable, 'expansion_context', None)
-
+        # Task 3: 应用扩军参数（已提取）
         revenue = compute_total_revenue(state, decision, wins, expansion_params=exp_params, expansion_context=exp_context)
         revenue *= (1 + scenario.macro_shock)
         cost = compute_total_cost(state, decision, exp_params, exp_context)

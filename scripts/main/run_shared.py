@@ -23,6 +23,9 @@ if sys.platform == 'win32':
     except:
         pass
 
+# 添加项目根目录到 sys.path
+project_root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(project_root))
 sys.path.insert(0, str(Path(__file__).parent))
 
 

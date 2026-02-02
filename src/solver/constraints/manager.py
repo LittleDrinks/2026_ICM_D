@@ -128,11 +128,20 @@ def build_all_constraints(
         win_rate_recent=state.chemistry.win_rate_recent,
     )
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff_effect)
+    
+    # Task 3: 提取扩军参数
+    exp_params = getattr(config, 'expansion_params', None) if config is not None else None
+    exp_context = getattr(config, 'expansion_context', None) if config is not None else {}
+    current_year = exp_context.get('current_year', 2026) if exp_context else 2026
+    
     if config is not None:
-        wins_for_revenue = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+        wins_for_revenue = wins_from_strength(
+            ts_adj, a0=config.a0, a1=config.a1,
+            expansion_params=exp_params, current_year=current_year
+        )
     else:
         wins_for_revenue = wins_from_strength(ts_adj)
-    
+
     revenue = compute_total_revenue(state, decision, wins_for_revenue)
     opex = compute_total_cost(state, decision)
     ebitda = revenue - opex
@@ -165,8 +174,15 @@ def build_all_constraints(
     )
     ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff_effect)
     
+    # Task 3: 传递扩军参数
     if config is not None:
-        wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+        exp_params = getattr(config, 'expansion_params', None)
+        exp_context = getattr(config, 'expansion_context', None) or {}
+        current_year = exp_context.get('current_year', 2026) if exp_context else 2026
+        wins = wins_from_strength(
+            ts_adj, a0=config.a0, a1=config.a1,
+            expansion_params=exp_params, current_year=current_year
+        )
     else:
         wins = wins_from_strength(ts_adj)
     competitiveness = compute_competitiveness(wins)

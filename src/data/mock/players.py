@@ -76,8 +76,9 @@ def generate_mock_player(
         name=name,
         position=position,
         age=age,
+        experience=max(1, age - 19),  # 估算经验年数
         salary=salary,
-        years_remaining=years_remaining,
+        remaining_years=years_remaining,
         pps=base_pps + random.uniform(-0.02, 0.02),
         potential=potential + random.uniform(-0.03, 0.03),
         durability=durability + random.uniform(-0.05, 0.05),

@@ -350,30 +350,40 @@ def compute_total_revenue(
     }
     
     # 应用扩军调整
-    # delta_sat 应该是胜率变化带来的饱和度变化 (扩军时假设为 0 = 无变化)
-    # 扩军影响主要是: TV稀释、竞争惩罚，不是胜率变化
+    # delta_sat: 扩军带来的胜率变化导致的饱和度变化
+    # phi_comp: 竞争密度乘数，从上下文获取
     if expansion_params and expansion_params.ENABLED and expansion_context:
+        # 计算 delta_sat: 扩军后 s_sat - 基线 s_sat
+        # 基线 s_sat (30队) vs 扩军 s_sat (32队，对手变弱)
+        baseline_s_sat = expansion_context.get('baseline_s_sat', s_sat)
+        delta_sat = s_sat - baseline_s_sat
+        
+        phi_comp = expansion_context.get('phi_comp', 1.0)
+        n_current = int(expansion_context.get('n_current', 32))
+        
+        logger.debug(f"[Expansion] phi_comp={phi_comp:.3f}, delta_sat={delta_sat:.4f}, n={n_current}")
+        
         base_revs = apply_revenue_adjustments(
             base_revenues=base_revs,
-            phi_comp=expansion_context.get('phi_comp', 1.0),
-            delta_sat=0.0,  # 假设扩军前后胜率不变
-            n_current=int(expansion_context.get('n_current', 32)),  # 扩军后32队
+            phi_comp=phi_comp,
+            delta_sat=delta_sat,
+            n_current=n_current,
             params=expansion_params
         )
     
-    # 聚合
-    # Q1/Q2/Q3 统一使用相同的收入组成: national_tv + gate + merch
-    # Q3 的区别在于: base_revs 中的值已经被 apply_revenue_adjustments 修改过
-    # (包含稀释系数、竞争惩罚等)
-    
+    # 聚合：T3 要求所有六大收入分量都要纳入
+    # national_tv + rsn + streaming + gate + merch + spon
     base_revenue = (
         base_revs['national_tv'] + 
+        base_revs['rsn'] +
+        base_revs['streaming'] +
         base_revs['gate'] + 
-        base_revs['merch']
+        base_revs['merch'] +
+        base_revs['spon']
     )
     
     if include_extensions:
-        base_revenue += base_revs['spon'] + venue_rev
+        base_revenue += venue_rev
     
     modulated_revenue = m_macro * s_sat * base_revenue
     r_star = compute_star_revenue(state.roster)

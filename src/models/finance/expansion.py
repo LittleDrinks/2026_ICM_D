@@ -4,10 +4,113 @@ Task 3: Expansion Shock - Financial Module
 Contains logic for:
 1. Operational, Staff, Venue cost adjustments (Density, Travel)
 2. Revenue adjustments (Dilution, Density, Saturation sensitivity)
+3. Three expansion scenarios (BOS/NYC/MIN) with distinct parameters
+
+Reference: T3.tex
 """
 
+from dataclasses import dataclass
+from typing import Dict
 from src.core.params import ExpansionParameters
 import numpy as np
+
+
+@dataclass
+class ExpansionScenario:
+    """
+    单个扩军场景的具体参数
+    
+    论文要求三个场景:
+    - BOS: Boston 迁移到 Seattle/Vegas
+    - NYC: NYC 共址（新球队进驻纽约区域）
+    - MIN: Minnesota 转至东部分区
+    """
+    name: str                    # 场景名称
+    description: str             # 场景描述
+    delta_dist_km: float         # 差旅距离变化 (km/年)
+    n_near_base: int             # 基线附近竞争球队数 (800km 半径)
+    n_near_new: int              # 扩军后附近竞争球队数
+    schedule_strength_adj: float # 日程强度调整 (对手强度修正)
+
+
+# =============================================================================
+# T3 论文要求的三个扩军场景
+# =============================================================================
+EXPANSION_SCENARIOS: Dict[str, ExpansionScenario] = {
+    'BOS': ExpansionScenario(
+        name='BOS',
+        description='Boston 迁移至 Seattle (对 NYK 影响最小)',
+        delta_dist_km=8000.0,      # 西部球队客场之旅
+        n_near_base=5,             # 纽约区域基线: BOS/PHI/BKN/NJN/Knicks
+        n_near_new=5,              # 无新球队进入 (Seattle/Vegas 都在西部)
+        schedule_strength_adj=-0.02,  # 对手略弱 (西部客场变远但换来弱队)
+    ),
+    'NYC': ExpansionScenario(
+        name='NYC',
+        description='Vegas/Seattle 共址 NYC 区域 (竞争密度最高)',
+        delta_dist_km=4000.0,      # 差旅变化较小
+        n_near_base=5,             # 纽约区域基线
+        n_near_new=6,              # 假设一支新队进入东部 (最坏情况)
+        schedule_strength_adj=0.00,  # 日程强度不变
+    ),
+    'MIN': ExpansionScenario(
+        name='MIN',
+        description='Minnesota 转至东部分区 (日程结构变化)',
+        delta_dist_km=10000.0,     # MIN 变为同分区对手，增加中西部差旅
+        n_near_base=5,             # 纽约区域基线
+        n_near_new=5,              # 附近竞争不变
+        schedule_strength_adj=0.03,  # 增加同分区强队
+    ),
+}
+
+
+def get_expansion_context_for_scenario(
+    scenario_name: str,
+    params: ExpansionParameters,
+    current_year: int = 2026,
+) -> Dict[str, float]:
+    """
+    根据场景名称生成完整的扩军上下文
+    
+    Args:
+        scenario_name: 'BOS', 'NYC', 或 'MIN'
+        params: 扩军参数
+        current_year: 当前年份 (用于 delta_y 计算)
+        
+    Returns:
+        Dict: 完整的扩军上下文
+    """
+    if scenario_name not in EXPANSION_SCENARIOS:
+        # 默认场景
+        scenario = ExpansionScenario(
+            name='DEFAULT',
+            description='默认扩军场景',
+            delta_dist_km=12000.0,
+            n_near_base=5,
+            n_near_new=5,
+            schedule_strength_adj=0.0,
+        )
+    else:
+        scenario = EXPANSION_SCENARIOS[scenario_name]
+    
+    # 计算竞争密度乘数 phi_comp
+    phi_comp = compute_competition_density_multiplier(
+        n_near_base=scenario.n_near_base,
+        n_near_scenario=scenario.n_near_new,
+        params=params,
+    )
+    
+    return {
+        'scenario': scenario.name,
+        'description': scenario.description,
+        'delta_dist_km': scenario.delta_dist_km,
+        'n_near_old': scenario.n_near_base,
+        'n_near_new': scenario.n_near_new,
+        'phi_comp': phi_comp,
+        'schedule_strength_adj': scenario.schedule_strength_adj,
+        'current_year': current_year,
+        'n_current': params.N_0 + params.NEW_TEAMS_COUNT,
+    }
 
 def compute_travel_cost_increase(
     base_dist_km: float,

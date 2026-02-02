@@ -427,7 +427,16 @@ class ProximalBundleMethod:
             win_rate_recent=state.chemistry.win_rate_recent,
         )
         ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
-        wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+        
+        # Task 3: 传递扩军参数
+        exp_params = getattr(config, 'expansion_params', None)
+        exp_context = getattr(config, 'expansion_context', None) or {}
+        current_year = exp_context.get('current_year', 2026) if exp_context else 2026
+        
+        wins = wins_from_strength(
+            ts_adj, a0=config.a0, a1=config.a1,
+            expansion_params=exp_params, current_year=current_year
+        )
         competitiveness = compute_competitiveness(wins)
         s_min = params.S_min if hasattr(params, 'S_min') else 0.48
         comp_violation = max(0, s_min - competitiveness)
@@ -594,7 +603,16 @@ def grid_search_w(
             win_rate_recent=state.chemistry.win_rate_recent,
         )
         ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
-        wins = wins_from_strength(ts_adj, a0=config.a0, a1=config.a1)
+        
+        # Task 3: 传递扩军参数
+        exp_params = getattr(config, 'expansion_params', None)
+        exp_context = getattr(config, 'expansion_context', None) or {}
+        current_year = exp_context.get('current_year', 2026) if exp_context else 2026
+        
+        wins = wins_from_strength(
+            ts_adj, a0=config.a0, a1=config.a1,
+            expansion_params=exp_params, current_year=current_year
+        )
         s_sat = compute_competitiveness(wins)
         
         # 2. 财务中间量

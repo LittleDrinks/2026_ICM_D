@@ -25,12 +25,16 @@ class Position(Enum):
 
 class ContractType(Enum):
     """合同类型枚举"""
-    STANDARD = auto()   # 标准合同
-    MAX = auto()        # 顶薪合同
-    MINIMUM = auto()    # 底薪合同
-    ROOKIE = auto()     # 新秀合同
-    TWO_WAY = auto()    # 双向合同
-    EXTENSION = auto()  # 续约合同
+    STANDARD = auto()     # 标准合同
+    MAX = auto()          # 顶薪合同
+    MINIMUM = auto()      # 底薪合同
+    ROOKIE = auto()       # 新秀合同
+    TWO_WAY = auto()      # 双向合同
+    EXTENSION = auto()    # 续约合同
+    # 补充类型 (用于 mock 数据生成)
+    VETERAN_MAX = auto()  # 老将顶薪
+    VETERAN_MID = auto()  # 老将中产
+    MLE = auto()          # 中产特例 (Mid-Level Exception)
 
 
 class SolverStatus(Enum):

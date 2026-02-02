@@ -4,21 +4,32 @@
 论文章节: Section 3.2 (Performance Metrics - Team)
 
 公式映射:
-- Eq. 3: wins_from_strength() - 胜场映射
+- Eq. 3: wins_from_strength() - 胜场映射 (T1 线性 / T3 Logistic)
 - Eq. 15: compute_ts_raw() - 团队原始强度
 - Eq. 16: compute_chemistry() - 化学反应系数
 - Eq. 17: compute_injury_dro() - DRO 伤病系数
 - Eq. 19: compute_staff_effect(), compute_ts_adj() - 教练效应与调整强度
 - Eq. 22: compute_saturation() - 市场饱和度
+
+Task 3 扩展:
+- Logistic 胜率模型 (T3.tex Section 5.3)
+- 扩军球队弱队假设 (Weak-Team Assumption)
 """
 
 from typing import Dict, Optional, TYPE_CHECKING
 import numpy as np
 
 from src.core.state import PlayerState, ChemistryState
+from src.core.params import ExpansionParameters
 
 if TYPE_CHECKING:
     from src.scenarios.ambiguity import MomentAmbiguitySet
+
+# Task 3: 导入扩军相关函数
+from src.models.performance.expansion import (
+    compute_expansion_opponent_strength,
+    compute_win_prob_logistic,
+)
 
 
 # @formula: Eq.15 - Raw Team Strength
@@ -194,19 +205,63 @@ def compute_ts_adj(
     return ts_raw * chemistry * injury_dro * staff_effect
 
 
-# @formula: Eq.3 - Wins Projection
+# @formula: Eq.3 - Wins Projection (T1 Linear) / T3 Logistic
 def wins_from_strength(
     ts_adj: float,
     *,
     a0: float = 0.0,
     a1: float = 0.82,
     games_per_season: int = 82,
+    expansion_params: Optional[ExpansionParameters] = None,
+    current_year: int = 2026,
+    base_opponent_strength: float = 0.5,
 ) -> float:
     """
-    胜场映射 (Eq. 3)
+    胜场映射 (Eq. 3 / T3 Logistic)
     
-    Wins_t = a_0 + a_1 * TS_adj,t
+    Task 1 模式 (默认):
+        Wins_t = a_0 + a_1 * TS_adj,t  (线性回归)
+    
+    Task 3 模式 (expansion_params.ENABLED=True):
+        使用 Logistic 胜率模型 (T3.tex Section 5.3)
+        p_win = σ(β0 + β1(TS_NYK - TS_opp_adj) + β2 * H)
+        Wins = 82 * E[p_win]
+        
+        其中 TS_opp_adj 考虑扩军球队的弱队假设。
+    
+    Args:
+        ts_adj: 调整后团队强度 TS_adj (normalized, ~0.4-0.8)
+        a0: 胜场映射截距 (T1 mode)
+        a1: 胜场映射斜率 (T1 mode)
+        games_per_season: 赛季总场数
+        expansion_params: 扩军参数 (Task 3)
+        current_year: 当前年份 (用于计算扩军球队弱化系数)
+        base_opponent_strength: 基准对手强度 (全联盟平均)
+        
+    Returns:
+        wins: 预期胜场数 [0, 82]
     """
+    # === Task 3: 扩军 Logistic 模型 ===
+    if expansion_params is not None and expansion_params.ENABLED:
+        # 1. 计算调整后的对手强度 (考虑扩军弱队)
+        ts_opp_adj = compute_expansion_opponent_strength(
+            base_opponent_strength, 
+            current_year, 
+            expansion_params
+        )
+        
+        # 2. 使用 Logistic 模型计算胜率
+        # 假设赛季一半主场 (41场)，一半客场 (41场)
+        p_win_home = compute_win_prob_logistic(ts_adj, ts_opp_adj, is_home=True)
+        p_win_away = compute_win_prob_logistic(ts_adj, ts_opp_adj, is_home=False)
+        
+        # 混合胜率: 50% 主场 + 50% 客场
+        p_win = 0.5 * p_win_home + 0.5 * p_win_away
+        
+        wins = p_win * games_per_season
+        return float(np.clip(wins, 0, games_per_season))
+    
+    # === Task 1 默认: 线性回归模型 ===
     wins = a0 + a1 * ts_adj
     return float(np.clip(wins, 0, games_per_season))
 

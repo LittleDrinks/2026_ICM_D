@@ -79,7 +79,7 @@ def apply_expansion_draft_penalty(
             new_values[pid] = val
         else:
             # Expected Value after risk
-            new_values[pid] = val * (1.0 - params.PROB_PICK)
+            new_values[pid] = val * (1.0 - params.PICK_PROB)
             
     return new_values
 
@@ -129,7 +129,7 @@ def compute_terminal_value_npv(
     # 1. Calculate NPV for each player
     player_values = {}
     
-    for pid, player in roster.values():
+    for pid, player in roster.items():
         annual_value = player.pps * 0.5 * player.potential
         contract_years = min(player.remaining_years, years_ahead)
         

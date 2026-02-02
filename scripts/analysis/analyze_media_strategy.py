@@ -155,46 +155,217 @@ def analyze_risk_media_relationship(
     media_params: MediaParameters,
     cvar_levels: np.ndarray,
     base_wins: float = 41.0,
+    use_real_optimizer: bool = True,
+    n_months: int = 6,
+    n_scenarios: int = 50,
 ) -> Dict[str, np.ndarray]:
     """
     分析风险水平与媒体投资的关系
     
-    模拟不同 CVaR 约束紧张程度下的最优媒体投资决策。
-    假设: 当风险高时 (CVaR 约束紧), 模型倾向于增加媒体投资作为"对冲"。
+    使用真实的 NYK-ADMS 优化器，提取 w*、CVaR shadow price 和 S_sat
+    来驱动媒体决策，而不是启发式规则。
+    
+    Args:
+        media_params: 媒体参数配置
+        cvar_levels: CVaR 置信水平数组 (用于模拟不同风险偏好)
+        base_wins: 基准胜场（仅在不使用优化器时使用）
+        use_real_optimizer: 是否使用真实优化器
+        n_months: 优化月数
+        n_scenarios: 场景数量
+        
+    Returns:
+        Dict: 包含优化器选择的媒体决策
     """
     results = {
         'cvar_level': cvar_levels,
         'optimal_r_stream': [],
         'optimal_n_spon': [],
-        'media_share': [],  # 媒体收入占总收入比例 (假设)
+        'media_share': [],
+        # 新增：真实优化器输出
+        'w_star': [],
+        'expected_profit': [],
+        'cvar_profit': [],
+        's_sat': [],
+        'wins': [],
     }
     
-    # 简化模型: 假设 CVaR 约束越紧，需要更多稳定收入来源
-    # 这里使用启发式规则来模拟优化器行为
-    for cvar in cvar_levels:
-        # 高风险 -> 高媒体投资 (对冲)
-        risk_factor = 1.0 - cvar  # cvar=0.5 低风险, cvar=0.95 高风险
+    if use_real_optimizer:
+        # 使用真实的 NYK-ADMS 优化引擎
+        from src.engine import NYKADMSEngine, EngineConfig
+        from src.core.params import InputParameters
+        from src.core.state import State, ChemistryState, FinancialState, MarketState, UncertaintyEstimates
+        from src.models.performance import (
+            compute_ts_raw, compute_chemistry, compute_injury_dro,
+            compute_staff_effect, compute_ts_adj, wins_from_strength,
+            compute_competitiveness
+        )
         
-        # 最优 r_stream: 基础 1.0 + 风险溢价
-        optimal_r = 1.0 + 0.5 * risk_factor
-        optimal_r = np.clip(optimal_r, 0.5, 2.0)
+        project_root = Path(__file__).resolve().parents[2]
         
-        # 最优 n_spon: 基础 5 + 风险驱动
-        optimal_n = int(5 + 10 * risk_factor)
-        optimal_n = np.clip(optimal_n, 0, 20)
+        # 加载参数
+        csv_path = project_root / 'data' / 'params.csv'
+        if csv_path.exists():
+            params = InputParameters.from_csv(str(csv_path))
+        else:
+            params = InputParameters()
         
-        # 媒体收入份额
-        media_rev = compute_media_revenue(optimal_r, optimal_n, base_wins, media_params) * 12
-        total_rev_approx = 300 + media_rev  # 假设基础收入约 300M
-        media_share = media_rev / total_rev_approx
+        # 创建初始状态
+        import pandas as pd
+        roster_path = project_root / 'data' / 'nyk_roster_2026.csv'
+        if roster_path.exists():
+            from src.core.state import PlayerState
+            from src.core.types import Position
+            df = pd.read_csv(roster_path)
+            roster = {}
+            pos_map = {'PG': Position.PG, 'SG': Position.SG, 'SF': Position.SF, 'PF': Position.PF, 'C': Position.C}
+            for _, row in df.iterrows():
+                player = PlayerState(
+                    player_id=row['player_id'],
+                    name=row['name'],
+                    position=pos_map[row['position']],
+                    age=int(row['age']),
+                    experience=max(1, int(row['age']) - 19),
+                    pps=float(row['pps']),
+                    potential=1.0,
+                    durability=float(row['durability']),
+                    salary=float(row['salary_m']),
+                    remaining_years=3,
+                )
+                roster[player.player_id] = player
+        else:
+            from src.data.mock.players import generate_nyk_roster
+            roster_list = generate_nyk_roster(seed=42)
+            roster = {p.player_id: p for p in roster_list}
         
-        results['optimal_r_stream'].append(optimal_r)
-        results['optimal_n_spon'].append(optimal_n)
-        results['media_share'].append(media_share)
+        initial_state = State(
+            t=0,
+            roster=roster,
+            chemistry=ChemistryState(days_stable=90, streak=3, win_rate_recent=0.6, roster_changes=0),
+            finance=FinancialState(
+                cash=50.0, debt=0.0, cumulative_profit=0.0,
+                salary_cap=params.initial.cap_2026,
+                luxury_tax_threshold=params.initial.luxury_tax_threshold,
+                apron=params.initial.apron,
+            ),
+            market=MarketState(tv_revenue=100.0, fan_satisfaction=0.7, market_saturation=0.6, brand_value=3000.0),
+            uncertainty=UncertaintyEstimates(
+                mu_hat=np.zeros(10), sigma_hat=np.ones(10) * 0.1,
+                rho_mu=np.ones(10) * 0.1, rho_sigma=np.ones(10) * 0.2,
+            ),
+        )
+        
+        print(f'  [真实优化器] 阵容人数: {len(initial_state.roster)}, 薪资: ${initial_state.total_salary:.1f}M')
+        
+        # 对每个 CVaR 水平运行优化器
+        for i, alpha in enumerate(cvar_levels):
+            # 修改 CVaR 置信水平
+            params.fixed.alpha = alpha
+            params.configurable.n_scenarios = n_scenarios
+            
+            # 创建引擎
+            engine_config = EngineConfig(use_dro=True, use_cvar=True, use_grid_search=True, verbose=False)
+            engine = NYKADMSEngine(engine_config)
+            engine.load_inputs(params)
+            
+            # 生成场景
+            player_ids = list(initial_state.roster.keys())
+            scenarios = engine.generate_scenarios(player_ids, seed=42 + i)
+            
+            # 运行滚动时域优化（只运行几个月获取趋势）
+            state = initial_state.copy()
+            collected_data = {'r_stream': [], 'n_spon': [], 'w_star': [], 'e_profit': [], 'cvar': [], 'wins': [], 's_sat': []}
+            
+            for t in range(min(n_months, 3)):  # 限制月数提高速度
+                state.t = t
+                try:
+                    result = engine.solve(state, w=None)
+                    if result.is_feasible:
+                        d = result.decision
+                        
+                        # 计算 S_sat
+                        ts_raw = compute_ts_raw(state.roster)
+                        chem = compute_chemistry(state.chemistry)
+                        injury_dro = compute_injury_dro(state.roster, {pid: 0.05 for pid in state.roster.keys()})
+                        staff = compute_staff_effect(coach_score=1.0, win_rate_recent=state.chemistry.win_rate_recent)
+                        ts_adj = compute_ts_adj(ts_raw, chem, injury_dro, staff)
+                        wins = wins_from_strength(ts_adj, a0=params.configurable.a0, a1=params.configurable.a1)
+                        s_sat = compute_competitiveness(wins)
+                        
+                        collected_data['r_stream'].append(d.merch.r_stream)
+                        collected_data['n_spon'].append(d.merch.n_spon)
+                        collected_data['w_star'].append(engine.w_star)
+                        collected_data['e_profit'].append(result.expected_profit)
+                        collected_data['cvar'].append(result.cvar_profit)
+                        collected_data['wins'].append(wins)
+                        collected_data['s_sat'].append(s_sat)
+                        
+                        # 状态转移
+                        realized_scenario = np.random.randint(0, scenarios.size)
+                        state = engine.step(state, result.decision, realized_scenario)
+                except Exception as e:
+                    print(f'    α={alpha:.2f}, 月{t+1}: 错误 - {e}')
+                    continue
+            
+            # 聚合结果
+            if collected_data['r_stream']:
+                avg_r = np.mean(collected_data['r_stream'])
+                avg_n = int(np.mean(collected_data['n_spon']))
+                avg_w = np.mean(collected_data['w_star'])
+                avg_profit = np.mean(collected_data['e_profit'])
+                avg_cvar = np.mean(collected_data['cvar'])
+                avg_wins = np.mean(collected_data['wins'])
+                avg_s_sat = np.mean(collected_data['s_sat'])
+                
+                # 计算媒体份额
+                media_rev = compute_media_revenue(avg_r, avg_n, avg_wins, media_params) * 12
+                total_rev_approx = 300 + media_rev
+                media_share = media_rev / total_rev_approx
+                
+                results['optimal_r_stream'].append(avg_r)
+                results['optimal_n_spon'].append(avg_n)
+                results['w_star'].append(avg_w)
+                results['expected_profit'].append(avg_profit)
+                results['cvar_profit'].append(avg_cvar)
+                results['wins'].append(avg_wins)
+                results['s_sat'].append(avg_s_sat)
+                results['media_share'].append(media_share)
+            else:
+                # Fallback
+                results['optimal_r_stream'].append(1.0)
+                results['optimal_n_spon'].append(10)
+                results['w_star'].append(0.5)
+                results['expected_profit'].append(0.0)
+                results['cvar_profit'].append(0.0)
+                results['wins'].append(41.0)
+                results['s_sat'].append(0.5)
+                results['media_share'].append(0.1)
+            
+            print(f'    α={alpha:.2f}: w*={results["w_star"][-1]:.2f}, r_stream={results["optimal_r_stream"][-1]:.2f}, n_spon={results["optimal_n_spon"][-1]}')
+    else:
+        # Fallback: 启发式规则（仅用于快速测试）
+        for cvar in cvar_levels:
+            risk_factor = 1.0 - cvar
+            optimal_r = 1.0 + 0.5 * risk_factor
+            optimal_r = np.clip(optimal_r, 0.5, 2.0)
+            optimal_n = int(5 + 10 * risk_factor)
+            optimal_n = np.clip(optimal_n, 0, 20)
+            
+            media_rev = compute_media_revenue(optimal_r, optimal_n, base_wins, media_params) * 12
+            total_rev_approx = 300 + media_rev
+            media_share = media_rev / total_rev_approx
+            
+            results['optimal_r_stream'].append(optimal_r)
+            results['optimal_n_spon'].append(optimal_n)
+            results['w_star'].append(0.5)
+            results['expected_profit'].append(0.0)
+            results['cvar_profit'].append(0.0)
+            results['wins'].append(base_wins)
+            results['s_sat'].append(0.5)
+            results['media_share'].append(media_share)
     
-    results['optimal_r_stream'] = np.array(results['optimal_r_stream'])
-    results['optimal_n_spon'] = np.array(results['optimal_n_spon'])
-    results['media_share'] = np.array(results['media_share'])
+    # 转换为 numpy 数组
+    for key in results:
+        results[key] = np.array(results[key])
     
     return results
 
@@ -204,34 +375,65 @@ def plot_risk_media_relationship(
     output_dir: Path,
 ) -> None:
     """
-    绘制风险与媒体投资关系图表
+    绘制风险与媒体投资关系图表 - 使用真实优化器输出
     """
-    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+    fig, axes = plt.subplots(2, 3, figsize=(15, 10))
     
     # 1. Risk Level vs Streaming Investment
-    ax = axes[0]
+    ax = axes[0, 0]
     ax.plot(results['cvar_level'], results['optimal_r_stream'], 'b-o', linewidth=2)
-    ax.set_xlabel('CVaR Confidence Level (\u03b1)')
-    ax.set_ylabel('Optimal Streaming Investment (r_stream)')
-    ax.set_title('Risk Aversion vs Streaming Investment')
+    ax.set_xlabel('CVaR Confidence Level (α)')
+    ax.set_ylabel('Optimal r_stream')
+    ax.set_title('Risk Aversion → Streaming Investment')
     ax.axhline(y=1.0, color='gray', linestyle='--', alpha=0.5, label='Baseline')
     ax.legend()
     ax.grid(True, alpha=0.3)
     
     # 2. Risk Level vs Sponsor Count
-    ax = axes[1]
+    ax = axes[0, 1]
     ax.plot(results['cvar_level'], results['optimal_n_spon'], 'g-s', linewidth=2)
-    ax.set_xlabel('CVaR Confidence Level (\u03b1)')
-    ax.set_ylabel('Optimal Sponsor Count (n_spon)')
-    ax.set_title('Risk Aversion vs Sponsorship Strategy')
+    ax.set_xlabel('CVaR Confidence Level (α)')
+    ax.set_ylabel('Optimal n_spon')
+    ax.set_title('Risk Aversion → Sponsorship Count')
     ax.grid(True, alpha=0.3)
     
     # 3. Risk Level vs Media Revenue Share
-    ax = axes[2]
+    ax = axes[0, 2]
     ax.plot(results['cvar_level'], results['media_share'] * 100, 'r-^', linewidth=2)
-    ax.set_xlabel('CVaR Confidence Level (\u03b1)')
+    ax.set_xlabel('CVaR Confidence Level (α)')
     ax.set_ylabel('Media Revenue Share (%)')
-    ax.set_title('Risk Hedging: Media Revenue Diversification')
+    ax.set_title('Risk Hedging: Media Diversification')
+    ax.grid(True, alpha=0.3)
+    
+    # 4. Risk Level vs Optimal w* (NEW: 论文 T4 关键输出)
+    ax = axes[1, 0]
+    ax.plot(results['cvar_level'], results['w_star'], 'm-d', linewidth=2)
+    ax.set_xlabel('CVaR Confidence Level (α)')
+    ax.set_ylabel('Optimal Weight w*')
+    ax.set_title('w* (Profit-Perf Tradeoff)')
+    ax.axhline(y=0.5, color='gray', linestyle='--', alpha=0.5, label='Balanced')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+    
+    # 5. Risk Level vs S_sat (NEW: 论文 T4 关键输出)
+    ax = axes[1, 1]
+    ax.plot(results['cvar_level'], results['s_sat'], 'c-p', linewidth=2)
+    ax.set_xlabel('CVaR Confidence Level (α)')
+    ax.set_ylabel('Market Saturation S_sat')
+    ax.set_title('Competitiveness Score')
+    ax.axhline(y=0.48, color='red', linestyle='--', alpha=0.5, label='S_min=0.48')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+    
+    # 6. CVaR Profit vs Media Investment (NEW: 风险-媒体对冲关系)
+    ax = axes[1, 2]
+    media_investment = results['optimal_r_stream'] + results['optimal_n_spon'] / 20  # 归一化
+    ax.scatter(results['cvar_profit'], media_investment, c=results['cvar_level'], cmap='viridis', s=80)
+    ax.set_xlabel('CVaR Profit (M$)')
+    ax.set_ylabel('Normalized Media Investment')
+    ax.set_title('Downside Risk → Media Hedge')
+    cbar = plt.colorbar(ax.collections[0], ax=ax)
+    cbar.set_label('α')
     ax.grid(True, alpha=0.3)
     
     plt.tight_layout()
@@ -334,9 +536,13 @@ CVaR 约束越紧（风险厌恶程度越高），模型倾向于：
 def main():
     parser = argparse.ArgumentParser(description='任务 4: 媒体战略分析')
     parser.add_argument('--output', type=str, default='outputs', help='输出目录')
+    parser.add_argument('--fast', action='store_true', 
+                        help='使用启发式规则 (快速但不准确)')
     args = parser.parse_args()
     
     output_dir = Path(args.output)
+    # 默认使用真实优化器，--fast 标志使用启发式
+    use_optimizer = not args.fast
     
     print('=' * 60)
     print('  任务 4: 媒体战略优化分析')
@@ -351,6 +557,10 @@ def main():
     print(f'  - 流媒体投资弹性: {media_params.streaming_elasticity:.2f}')
     print(f'  - 赞助商单位收入: ${media_params.base_sponsor_rev_per_unit:.1f}M/年')
     print(f'  - 品牌媒体提升: {media_params.brand_media_lift:.2f}')
+    if use_optimizer:
+        print(f'  - 模式: 真实优化器引擎 (T4.tex)')
+    else:
+        print(f'  - 模式: 启发式规则 (快速测试)')
     
     # 1. Sensitivity Analysis
     print('\n[分析 1/3] ROI 敏感性分析...')
@@ -364,7 +574,9 @@ def main():
     # 2. Risk-Media Relationship
     print('[分析 2/3] 风险-媒体投资关系...')
     cvar_levels = np.linspace(0.50, 0.99, 20)
-    risk_results = analyze_risk_media_relationship(media_params, cvar_levels)
+    risk_results = analyze_risk_media_relationship(
+        media_params, cvar_levels, use_real_optimizer=use_optimizer
+    )
     plot_risk_media_relationship(risk_results, output_dir)
     
     # 3. Generate Report
