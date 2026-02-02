@@ -17,7 +17,7 @@ import logging
 
 from src.core.state import State, PlayerState
 from src.core.types import Decision, VenueDecision
-from src.core.params import ExpansionParameters
+from src.core.params import ExpansionParameters, MediaParameters
 from src.models.finance.expansion import (
     compute_travel_cost_increase,
     compute_competition_density_multiplier,
@@ -25,6 +25,46 @@ from src.models.finance.expansion import (
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+
+
+# @formula: T4 Eq - Media Cost
+def compute_media_cost(
+    r_stream: float,
+    n_spon: int,
+    media_params: Optional[MediaParameters] = None,
+) -> float:
+    """
+    媒体成本计算 (Task 4 - T4.tex)
+    
+    C_{media,t} = (CostFactor * r_stream^2) + (CostPerUnit * n_spon)
+    
+    第一项是二次形式 (收益递减), 第二项是线性 (边际成本固定).
+    
+    Args:
+        r_stream: 流媒体投资乘数 [0.5, 2.0]
+        n_spon: 赞助商数量 [0, 20]
+        media_params: 媒体参数配置
+        
+    Returns:
+        float: 月度媒体成本 (M$)
+    """
+    if media_params is None:
+        media_params = MediaParameters()
+    
+    # 流媒体: 二次成本 (拍摄/营销/基础设施投资递减效应)
+    streaming_cost_annual = media_params.streaming_cost_factor * (r_stream ** 2)
+    
+    # 赞助: 线性成本 (客户管理/活动激活)
+    sponsor_cost_annual = media_params.sponsor_cost_per_unit * n_spon
+    
+    total_annual = streaming_cost_annual + sponsor_cost_annual
+    monthly_cost = total_annual / 12.0
+    
+    logger.debug(
+        f"[MediaCost] r_stream={r_stream:.2f}, n_spon={n_spon} "
+        f"→ 月度={monthly_cost:.2f}M (流={streaming_cost_annual/12:.2f} + 赞={sponsor_cost_annual/12:.2f})"
+    )
+    return monthly_cost
 
 
 # @formula: Eq.26 - Salary Cost
@@ -109,12 +149,14 @@ def compute_luxury_tax(
     return monthly_tax
 
 
-# @formula: Eq.26-28 - Total Cost Aggregation
+# @formula: Eq.26-28 - Total Cost Aggregation (Task 4 扩展)
 def compute_total_cost(
     state: State,
     decision: Decision,
     expansion_params: Optional[ExpansionParameters] = None,
     expansion_context: Optional[dict] = None,
+    include_media: bool = True,
+    media_params: Optional[MediaParameters] = None,
 ) -> float:
     """
     总成本计算 (Eq. 29)
@@ -165,10 +207,21 @@ def compute_total_cost(
     
     interest = state.finance.debt * 0.05 / 12
     
-    total_cost = salary + dead_money + opex + luxury_tax + interest + travel_cost_monthly
+    # Task 4: 添加媒体成本
+    media_cost_monthly = 0.0
+    if include_media:
+        media_cost_monthly = compute_media_cost(
+            r_stream=decision.merch.r_stream,
+            n_spon=decision.merch.n_spon,
+            media_params=media_params,
+        )
+    
+    total_cost = salary + dead_money + opex + luxury_tax + interest + travel_cost_monthly + media_cost_monthly
     
     if expansion_params:
          logger.debug(f"[Cost+Exp] 总成本={total_cost:.2f}M (Travel={travel_cost_monthly:.2f}M, OpexBase={adjusted_base_opex:.1f})")
+    elif include_media:
+         logger.debug(f"[Cost+Media] 总成本={total_cost:.2f}M (Media={media_cost_monthly:.2f}M)")
     else:
          logger.info(f"[Cost] 总成本={total_cost:.2f}M")
          

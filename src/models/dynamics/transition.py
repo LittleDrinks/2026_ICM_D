@@ -34,9 +34,10 @@ def step_state(
     scenario_delta_pps: Optional[Dict[str, float]] = None,
     delta_t_months: int = 1,
     interest_rate: float = 0.05,
+    media_lift_gamma: float = 0.05,
 ) -> State:
     """
-    完整状态更新 (Eq. 5-12 组合) - 修复 I6
+    完整状态更新 (Eq. 5-12 组合) - 修复 I6 + Task 4 媒体扩展
     
     执行一个时间步的状态更新。
     
@@ -52,6 +53,7 @@ def step_state(
         scenario_delta_pps: 场景 PPS 变化 {player_id: delta}
         delta_t_months: 时间步长（月）
         interest_rate: 债务利率
+        media_lift_gamma: 媒体对 FanBase 的边际影响 (γ, Task 4)
         
     Returns:
         State: 下一期状态 S_{t+1}
@@ -118,12 +120,18 @@ def step_state(
         wins=float(new_state.chemistry.season_wins)
     )
     
-    # 球迷满意度更新
+    # 球迷满意度更新 (含 Task 4 媒体提升)
+    # 公式: S_{sat,t+1} = Decay(S_sat) + Perf(W) + γ * (r_stream - 1.0)
     if total_games > 0:
         win_rate = games_won / total_games
         satisfaction_delta = (win_rate - 0.5) * 0.1
+        
+        # Task 4: 媒体提升效应 (当 r_stream > 1.0 时增加正向提升)
+        r_stream = decision.merch.r_stream
+        media_lift = media_lift_gamma * (r_stream - 1.0)
+        
         new_state.market.fan_satisfaction = float(np.clip(
-            state.market.fan_satisfaction + satisfaction_delta,
+            state.market.fan_satisfaction + satisfaction_delta + media_lift,
             0.0, 1.0
         ))
     

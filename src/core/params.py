@@ -187,6 +187,7 @@ class InitialStateParameters:
     cap_2026: float = 140.588      # 2025-26 工资帽 ($M)
     cap_growth: float = 0.05       # 工资帽年增长率
     luxury_tax_threshold: float = 170.814 # 奢侈税阈值 ($M)
+    apron: float = 250.0           # 围裙线/硬上限 ($M) - 超过此值无法签人
     
     # 阵容 (从文件加载或模拟)
     roster_file: Optional[str] = None
@@ -202,6 +203,28 @@ class InitialStateParameters:
         assert self.cap_2026 > 0, f"cap_2026 must be > 0, got {self.cap_2026}"
         assert self.luxury_tax_threshold > 0, f"luxury_tax_threshold must be > 0, got {self.luxury_tax_threshold}"
         assert 0 <= self.initial_fan_sat <= 1, f"initial_fan_sat must be in [0, 1], got {self.initial_fan_sat}"
+
+
+@dataclass
+class MediaParameters:
+    """
+    Task 4: 媒体战略参数 (Media Strategy Parameters)
+    参考: T4.tex, data-model.md
+    """
+    # 流媒体参数
+    base_streaming_rev: float = 15.0        # M$ (基础年度潜力)
+    streaming_elasticity: float = 0.5       # 对投资的敏感度 (α in R_stream = Base * r^α)
+    streaming_cost_factor: float = 2.0      # 二次成本系数: C_stream = factor * r^2
+    streaming_win_elasticity: float = 0.005 # ε_win: 胜场对流媒体收入的敏感度 (低于门票)
+    
+    # 赞助参数
+    base_sponsor_rev_per_unit: float = 1.0  # M$ 每赞助单元年度收入
+    sponsor_cost_per_unit: float = 0.2      # M$ 每单元服务成本
+    sponsor_win_elasticity: float = 0.005   # ε_win: 胜场对赞助收入的敏感度 (低于门票)
+    max_sponsors: int = 20
+    
+    # 品牌反馈 (FanBase 动态)
+    brand_media_lift: float = 0.05          # γ: r_stream 对 FanBase 的边际影响
 
 
 @dataclass
@@ -251,11 +274,13 @@ class InputParameters:
         configurable: 可配置参数
         initial: 初始状态参数
         expansion: 扩军参数 (Task 3)
+        media: 媒体战略参数 (Task 4)
     """
     fixed: FixedParameters = field(default_factory=FixedParameters)
     configurable: ConfigurableParameters = field(default_factory=ConfigurableParameters)
     initial: InitialStateParameters = field(default_factory=InitialStateParameters)
     expansion: ExpansionParameters = field(default_factory=ExpansionParameters)
+    media: MediaParameters = field(default_factory=MediaParameters)
     
     @classmethod
     def from_csv(cls, path: str) -> 'InputParameters':

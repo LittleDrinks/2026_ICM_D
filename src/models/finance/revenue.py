@@ -19,8 +19,116 @@ from src.core.state import State, PlayerState
 from src.core.types import Decision, TicketingDecision, MerchDecision, VenueDecision
 from src.models.performance import compute_saturation
 from src.models.functions import f_demand, get_function
-from src.core.params import ExpansionParameters
+from src.core.params import ExpansionParameters, MediaParameters
 from src.models.finance.expansion import apply_revenue_adjustments
+
+
+# @formula: T4 Eq - Streaming Revenue
+def compute_streaming_revenue(
+    r_stream: float,
+    wins: float,
+    *,
+    base_rev: float = 15.0,
+    elasticity: float = 0.5,
+    win_elasticity: float = 0.005,
+) -> float:
+    """
+    流媒体收入计算 (Task 4 - T4.tex)
+    
+    R_{stream,t} = Base * (r_stream)^α * (1 + ε_win * Wins)
+    
+    Args:
+        r_stream: 流媒体投资乘数 [0.5, 2.0]
+        wins: 当期胜场数
+        base_rev: 基础年度收入 (M$)
+        elasticity: 投资弹性 (α)
+        win_elasticity: 胜场弹性 (ε_win, 应很小 < 0.01)
+        
+    Returns:
+        float: 月度流媒体收入 (M$)
+    """
+    # R = Base * r^α * (1 + ε * W)
+    investment_effect = r_stream ** elasticity
+    win_effect = 1.0 + win_elasticity * wins
+    annual_rev = base_rev * investment_effect * win_effect
+    monthly_rev = annual_rev / 12.0
+    
+    logger.debug(f"[MediaRev] Streaming: r={r_stream:.2f}, α={elasticity:.2f} → 月度={monthly_rev:.2f}M")
+    return monthly_rev
+
+
+# @formula: T4 Eq - Sponsorship Revenue
+def compute_sponsorship_revenue(
+    n_spon: int,
+    wins: float,
+    *,
+    base_per_unit: float = 1.0,
+    win_elasticity: float = 0.005,
+) -> float:
+    """
+    赞助收入计算 (Task 4 - T4.tex)
+    
+    R_{spon,t} = n_spon * BasePerUnit * (1 + ε_win * Wins)
+    
+    Args:
+        n_spon: 赞助商数量 [0, 20]
+        wins: 当期胜场数
+        base_per_unit: 每赞助单元年度收入 (M$)
+        win_elasticity: 胜场弹性 (ε_win, 应很小 < 0.01)
+        
+    Returns:
+        float: 月度赞助收入 (M$)
+    """
+    win_effect = 1.0 + win_elasticity * wins
+    annual_rev = n_spon * base_per_unit * win_effect
+    monthly_rev = annual_rev / 12.0
+    
+    logger.debug(f"[MediaRev] Sponsor: n={n_spon}, → 月度={monthly_rev:.2f}M")
+    return monthly_rev
+
+
+# @formula: T4 Eq - Combined Media Revenue
+def compute_media_revenue(
+    r_stream: float,
+    n_spon: int,
+    wins: float,
+    media_params: Optional[MediaParameters] = None,
+) -> float:
+    """
+    综合媒体收入计算 (Task 4 - T4.tex)
+    
+    R_media = R_stream + R_spon
+    
+    Args:
+        r_stream: 流媒体投资乘数
+        n_spon: 赞助商数量
+        wins: 当期胜场数
+        media_params: 媒体参数配置 (如果为 None 则使用默认值)
+        
+    Returns:
+        float: 月度媒体总收入 (M$)
+    """
+    if media_params is None:
+        media_params = MediaParameters()
+    
+    streaming = compute_streaming_revenue(
+        r_stream=r_stream,
+        wins=wins,
+        base_rev=media_params.base_streaming_rev,
+        elasticity=media_params.streaming_elasticity,
+        win_elasticity=media_params.streaming_win_elasticity,
+    )
+    
+    sponsorship = compute_sponsorship_revenue(
+        n_spon=n_spon,
+        wins=wins,
+        base_per_unit=media_params.base_sponsor_rev_per_unit,
+        win_elasticity=media_params.sponsor_win_elasticity,
+    )
+    
+    total = streaming + sponsorship
+    logger.debug(f"[MediaRev] 总计: {total:.2f}M (流媒体={streaming:.2f}M + 赞助={sponsorship:.2f}M)")
+    return total
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
@@ -176,7 +284,7 @@ def compute_venue_revenue(
     return (ad_revenue + food_revenue) / 12
 
 
-# @formula: Eq.25 - Total Revenue
+# @formula: Eq.25 - Total Revenue (Task 4 扩展)
 def compute_total_revenue(
     state: State,
     decision: Decision,
@@ -184,8 +292,10 @@ def compute_total_revenue(
     *,
     m_macro: float = 1.0,
     include_extensions: bool = False,
+    include_media: bool = True,
     expansion_params: Optional[ExpansionParameters] = None,
     expansion_context: Optional[Dict[str, float]] = None,
+    media_params: Optional[MediaParameters] = None,
 ) -> float:
     """
     总收入计算 (Eq. 25)
@@ -268,6 +378,18 @@ def compute_total_revenue(
     modulated_revenue = m_macro * s_sat * base_revenue
     r_star = compute_star_revenue(state.roster)
     total_revenue = modulated_revenue + r_star
+    
+    # Task 4: 添加媒体收入 (内生化流媒体 + 赞助)
+    if include_media:
+        media_rev = compute_media_revenue(
+            r_stream=decision.merch.r_stream,
+            n_spon=decision.merch.n_spon,
+            wins=wins,
+            media_params=media_params,
+        )
+        # 媒体收入不受宏观乘数和饱和度调节 (合同固定)
+        total_revenue += media_rev
+        logger.debug(f"[Revenue+Media] 媒体贡献={media_rev:.2f}M")
     
     logger.info(f"[Revenue] 总收入={total_revenue:.2f}M")
     return total_revenue
