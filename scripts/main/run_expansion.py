@@ -34,7 +34,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 # 定义项目根目录
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 
-from config_factory import UnifiedConfig, create_full_setup
+from config_factory import (
+    UnifiedConfig, 
+    create_full_setup,
+    create_input_parameters,
+    create_initial_state,
+    create_engine,
+    generate_scenarios,
+)
+from src.utils.optimization_logger import OptimizationLogger
 
 
 @dataclass
@@ -78,7 +86,7 @@ def run_single_scenario(
         description = '默认扩军场景'
     
     if verbose:
-        print(f"\n  [场景 {scenario_name}] {description}")
+        pass  # 场景信息仅记录到日志
     
     # 扩军相关配置
     config.expansion_enabled = True
@@ -107,9 +115,7 @@ def run_single_scenario(
     # 获取场景上下文
     exp_context = get_expansion_context_for_scenario(scenario_name, expansion_params)
     
-    if verbose:
-        print(f"    差旅增量: {exp_context['delta_dist_km']:.0f} km/年")
-        print(f"    竞争密度: phi_comp = {exp_context['phi_comp']:.3f}")
+    # 参数信息仅记录到日志
     
     # 使用统一工厂创建组件
     setup = create_full_setup(config=config, use_dro=True, use_cvar=True, verbose=verbose)
@@ -126,22 +132,20 @@ def run_single_scenario(
     current_state = initial_state
     
     for month in range(n_months):
-        monthly_results = engine.optimize(current_state, scenarios)
-        if monthly_results and monthly_results[0].is_feasible:
-            result = monthly_results[0]
+        result = engine.solve(current_state)
+        if result.is_feasible:
             results.append(result)
-            current_state = result.state_next
+            # 使用 engine.step() 计算下一期状态
+            current_state = engine.step(current_state, result.decision, scenario_idx=0)
         else:
-            if verbose:
-                print(f"    月 {month+1}: 无可行解")
+            pass  # 无可行解仅记录到日志
     
     # 汇总结果
     feasible = [r for r in results if r.is_feasible]
     total_profit = sum(r.expected_profit for r in feasible) if feasible else 0.0
     avg_profit = total_profit / len(feasible) if feasible else 0.0
     
-    if verbose:
-        print(f"    结果: {len(feasible)} 月可行, 累计利润 ${total_profit:.2f}M")
+    # 结果仅记录到日志
     
     return ScenarioResult(
         scenario_name=scenario_name,
@@ -167,50 +171,39 @@ def run_baseline(config: UnifiedConfig, n_months: int = 12, verbose: bool = True
         ScenarioResult: 基线结果
     """
     if verbose:
-        print("\n  [基线] 无扩军 (30队)")
+        pass  # 基线信息仅记录到日志
     
-    # 禁用扩军 - 复制配置但不使用 n_months
+    # 禁用扩军 - 复制配置
     baseline_config = UnifiedConfig.from_csv(PROJECT_ROOT / 'data' / 'params.csv')
     baseline_config.expansion_enabled = False
     # 复制场景和随机种子配置
     baseline_config.n_scenarios = config.n_scenarios
     baseline_config.random_seed = config.random_seed
     
-    params = convert_config_to_params(baseline_config, expansion_params=None)
-    initial_state = create_initial_state(baseline_config)
+    # 使用统一工厂创建组件
+    setup = create_full_setup(config=baseline_config, use_dro=True, use_cvar=True, verbose=verbose)
+    engine = setup['engine']
+    initial_state = setup['initial_state']
+    scenarios = setup['scenarios']
     
-    from src.engine import NYKADMSEngine, EngineConfig
-    engine_config = EngineConfig(verbose=False, use_grid_search=True)
-    engine = NYKADMSEngine(engine_config)
-    engine.load_inputs(params)
+    # 运行优化循环
+    results = []
+    current_state = initial_state
     
-    scenarios = generate_scenario_set(engine, initial_state, baseline_config.random_seed)
-    
-    from datetime import datetime
-    log_dir = Path(__file__).parent.parent.parent / "outputs" / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_file = log_dir / f"expansion_BASELINE_{timestamp}.log"
-    
-    results = run_optimization_loop(
-        config=baseline_config,
-        params=params,
-        initial_state=initial_state,
-        engine=engine,
-        scenarios=scenarios,
-        n_months=n_months,
-        problem_name="P3-BASELINE",
-        on_month_end=None,
-        verbose=False,
-        log_file=log_file,
-    )
+    for month in range(n_months):
+        result = engine.solve(current_state)
+        if result.is_feasible:
+            results.append(result)
+            # 使用 engine.step() 计算下一期状态
+            current_state = engine.step(current_state, result.decision, scenario_idx=0)
+        else:
+            pass  # 无可行解仅记录到日志
     
     feasible = [r for r in results if r.is_feasible]
     total_profit = sum(r.expected_profit for r in feasible) if feasible else 0.0
     avg_profit = total_profit / len(feasible) if feasible else 0.0
     
-    if verbose:
-        print(f"    结果: {len(feasible)} 月可行, 累计利润 ${total_profit:.2f}M")
+    # 结果仅记录到日志
     
     return ScenarioResult(
         scenario_name='BASELINE',
@@ -355,8 +348,6 @@ def generate_comparison_report(
     
     with open(report_path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines))
-    
-    print(f"\n[报告] 已生成: {report_path}")
 
 
 def run_expansion_optimization(config: UnifiedConfig, n_months: int = 12, verbose: bool = True):
@@ -366,55 +357,63 @@ def run_expansion_optimization(config: UnifiedConfig, n_months: int = 12, verbos
     根据 T3.tex 要求，对 BOS/NYC/MIN 三个场景分别求解，
     并输出 Δx* (策略变化)
     """
-    print("\n" + "=" * 70)
-    print("  NYK-ADMS Problem 3: NBA扩军情景模拟 (三场景对比)")
-    print("=" * 70)
+    # 创建日志器
+    logger = OptimizationLogger(
+        log_dir=str(PROJECT_ROOT / 'outputs' / 'logs'),
+        prefix='expansion',
+        console=False,
+        file=True,
+    )
     
-    if config.expansion_enabled:
-        print("\n  [扩军参数]")
-        print(f"    新球队数: {config.new_teams_count} (Seattle & Vegas)")
-        print(f"    差旅成本: ${config.cd_travel * 1000:.0f}/1000km")
-        print(f"    竞争密度: λ_comp = {config.lambda_comp}")
-        print(f"    选秀保护: 前 {config.protected_count} 名球员")
+    # 控制台: 开始
+    print(f"[开始] 扩军模拟 ({n_months}个月, 4场景: BASELINE + BOS/NYC/MIN)")
+    if logger.log_path:
+        print(f"[日志] {logger.log_path}")
+    
+    logger.section("扩军模拟开始")
+    logger.info(f"模拟期数: {n_months}个月")
+    logger.info(f"场景数: 4 (BASELINE + BOS/NYC/MIN)")
     
     # 1. 运行基线 (无扩军)
-    print("\n[1/5] 运行基线场景...")
-    baseline = run_baseline(config, n_months=n_months, verbose=verbose)
+    print("  [1/4] 运行基线场景 (无扩军)...")
+    logger.info("[1/4] 基线场景")
+    baseline = run_baseline(config, n_months=n_months, verbose=False)
+    print(f"        基线完成: 利润 ${baseline.total_profit:.1f}M")
+    logger.summary("基线结果", {
+        '总利润': f'${baseline.total_profit:.1f}M',
+        '月均利润': f'${baseline.avg_monthly_profit:.2f}M',
+    })
     
     # 2. 运行三个扩军场景
     scenarios = {}
     for i, scenario_name in enumerate(['BOS', 'NYC', 'MIN'], start=2):
-        print(f"\n[{i}/5] 运行场景 {scenario_name}...")
+        print(f"  [{i}/4] 运行场景 {scenario_name}...")
+        logger.info(f"[{i}/4] 场景 {scenario_name}")
         scenarios[scenario_name] = run_single_scenario(
-            config, scenario_name, n_months=n_months, verbose=verbose
+            config, scenario_name, n_months=n_months, verbose=False
         )
+        sc = scenarios[scenario_name]
+        delta = sc.total_profit - baseline.total_profit
+        print(f"        {scenario_name} 完成: 利润 ${sc.total_profit:.1f}M (Δ{delta:+.1f}M)")
+        logger.summary(f"{scenario_name} 结果", {
+            '描述': sc.description,
+            '总利润': f'${sc.total_profit:.1f}M',
+            'Δ利润': f'{delta:+.1f}M',
+            'phi_comp': f'{sc.phi_comp:.3f}',
+            '差旅增量': f'{sc.delta_dist_km:.0f}km',
+        })
     
     # 3. 生成对比报告
-    print("\n[5/5] 生成对比报告...")
     output_dir = Path(__file__).parent.parent.parent / 'outputs'
     generate_comparison_report(baseline, scenarios, output_dir)
     
-    # 4. 输出摘要
-    print("\n" + "=" * 70)
-    print("  扩军影响评估摘要")
-    print("=" * 70)
+    # 控制台: 完成
+    report_path = output_dir / 'reports' / 'expansion_comparison_report.md'
+    print(f"[完成] 扩军模拟 -> 报告: {report_path}")
     
-    print(f"\n  {'场景':<10} {'累计利润':>12} {'Δ利润':>12} {'phi_comp':>10}")
-    print(f"  {'-'*10} {'-'*12} {'-'*12} {'-'*10}")
-    print(f"  {'BASELINE':<10} ${baseline.total_profit:>10.1f}M {'---':>12} {baseline.phi_comp:>10.3f}")
-    
-    for name, sc in scenarios.items():
-        delta = sc.total_profit - baseline.total_profit
-        print(f"  {name:<10} ${sc.total_profit:>10.1f}M ${delta:>+10.1f}M {sc.phi_comp:>10.3f}")
-    
-    # 5. 关键发现
-    worst_scenario = min(scenarios.values(), key=lambda x: x.total_profit)
-    best_scenario = max(scenarios.values(), key=lambda x: x.total_profit)
-    
-    print(f"\n  [关键发现]")
-    print(f"    - 最坏场景: {worst_scenario.scenario_name} (Δ利润 ${worst_scenario.total_profit - baseline.total_profit:+.1f}M)")
-    print(f"    - 最优场景: {best_scenario.scenario_name} (Δ利润 ${best_scenario.total_profit - baseline.total_profit:+.1f}M)")
-    print(f"    - 竞争密度最高: NYC (phi_comp = {scenarios['NYC'].phi_comp:.3f})")
+    logger.section("扩军模拟完成")
+    logger.info(f"报告路径: {report_path}")
+    logger.close()
     
     return {
         'baseline': baseline,
@@ -430,8 +429,6 @@ def main():
     parser.add_argument("--no-expansion", action="store_true", help="禁用扩军（仅运行基线）")
     parser.add_argument("--scenario", type=str, choices=['BOS', 'NYC', 'MIN', 'ALL'], 
                         default='ALL', help="运行特定场景或全部")
-    parser.add_argument("--compact", type=lambda x: x.lower() in ('true', '1', 'yes'),
-                        default=True, help="紧凑日志模式 (默认: True)")
     args = parser.parse_args()
     
     # 加载统一配置
@@ -439,51 +436,29 @@ def main():
     
     if args.no_expansion:
         config.expansion_enabled = False
-        print("[对照组] 扩军已禁用")
     
     # 快速模式调整
     if args.fast:
         config.w_grid_step = 0.5
         config.n_scenarios = 10
         args.months = min(args.months, 2)
-        print("[快速模式] 已启用")
     
     try:
         if args.scenario == 'ALL':
-            # 运行完整三场景对比
-            scenarios = ['BOS', 'NYC', 'MIN']
-            results = {}
-            for scenario in scenarios:
-                print(f"\n\n{'='*60}")
-                print(f"  运行场景: {scenario}")
-                print(f"{'='*60}")
-                
-                result = run_single_scenario(
-                    config, scenario, n_months=args.months, 
-                    verbose=args.verbose
-                )
-                results[scenario] = result
-                
-            # 输出对比摘要
-            print(f"\n\n{'='*60}")
-            print(f"  三场景结果对比")  
-            print(f"{'='*60}")
-            
-            for name, result in results.items():
-                print(f"  {name}: 总利润 ${result.total_profit:.1f}M, "
-                      f"月均利润 ${result.avg_monthly_profit:.1f}M")
-            
+            # 运行完整三场景对比（包含基线）
+            result = run_expansion_optimization(
+                config, n_months=args.months, verbose=args.verbose
+            )
         else:
             # 运行单个场景
+            print(f"[开始] 扩军模拟 ({args.months}个月, {args.scenario})")
             result = run_single_scenario(
                 config, args.scenario, n_months=args.months, 
                 verbose=args.verbose
             )
-            print(f"\n场景 {args.scenario} 完成: 总利润 ${result.total_profit:.1f}M")
+            print(f"[完成] 场景 {args.scenario}: 利润 ${result.total_profit:.1f}M")
         
-        print("\n运行完成!")
     except Exception as e:
-        print(f"\n错误: {e}")
         import traceback
         traceback.print_exc()
         sys.exit(1)

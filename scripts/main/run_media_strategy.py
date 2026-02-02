@@ -75,7 +75,6 @@ def run_media_optimization(
     w_step: float = 0.1,
     seed: int = 42,
     verbose: bool = False,
-    compact: bool = True,
 ) -> List[MediaOptimizationResult]:
     """
     运行完整优化，提取媒体相关决策 (重构版 - 使用统一配置)
@@ -91,26 +90,16 @@ def run_media_optimization(
     Returns:
         List[MediaOptimizationResult]: 每月的媒体优化结果
     """
-    print(f'\n[优化配置]')
-    print(f'  - 月数: {n_months}')
-    print(f'  - 场景数: {n_scenarios}')
-    print(f'  - w 步长: {w_step}')
-    print(f'  - 随机种子: {seed}')
-    
     # 加载或使用提供的配置
     if config is None:
         params_path = project_root / 'data' / 'params.csv'
         config = UnifiedConfig.from_csv(params_path)
-        print(f'  - 已从CSV加载统一配置: {params_path}')
-    else:
-        print(f'  - 使用提供的统一配置')
     
     # 覆盖运行时参数
     config.n_scenarios = n_scenarios
     config.w_grid_step = w_step
     
     # 使用统一工厂一站式创建所有组件
-    print(f'\n[创建组件]')
     setup = create_full_setup(
         config=config,
         use_dro=True,
@@ -123,9 +112,6 @@ def run_media_optimization(
     scenarios = setup['scenarios']
     params = setup['params']
     
-    print(f'  - 阵容人数: {len(initial_state.roster)}')
-    print(f'  - 总薪资: ${initial_state.total_salary:.1f}M')
-    
     # 获取媒体参数
     media_params = params.media
     
@@ -133,20 +119,18 @@ def run_media_optimization(
     logger = OptimizationLogger(
         log_dir=str(project_root / 'outputs' / 'logs'),
         prefix='media_strategy',
-        compact=compact,
         console=True,
         file=True,
     )
     
+    # 控制台输出: 开始 + 日志位置
+    print(f'[开始] 媒体战略优化 ({n_months}个月)')
     if logger.log_path:
-        print(f'[日志] 输出到: {logger.log_path}')
+        print(f'[日志] {logger.log_path}')
     
     # 运行滚动时域优化
     results: List[MediaOptimizationResult] = []
     state = initial_state.copy()
-    
-    print(f'\n[开始滚动时域优化]')
-    print('-' * 60)
     
     total_start = time.time()
     
@@ -161,17 +145,16 @@ def run_media_optimization(
             # 网格搜索配置
             n_w_points = int((config.w_grid_max - config.w_grid_min) / config.w_grid_step) + 1
             
-            if compact:
-                logger.grid_search_header(
+            logger.grid_search_header(
                     w_min=config.w_grid_min,
                     w_max=config.w_grid_max,
                     step=config.w_grid_step,
-                    n_points=n_w_points,
-                    s_min=config.S_min,
-                )
-                
-                # 创建网格回调
-                def grid_callback(metrics: Dict[str, Any]):
+                n_points=n_w_points,
+                s_min=config.S_min,
+            )
+            
+            # 创建网格回调
+            def grid_callback(metrics: Dict[str, Any]):
                     logger.grid_point(metrics['w'], metrics['i'] + 1, metrics['n_total'])
                     
                     logger.objective(
@@ -245,14 +228,12 @@ def run_media_optimization(
                         is_feasible=metrics['is_feasible'],
                         is_best=metrics['is_new_best'],
                     )
-            else:
-                grid_callback = None
             
             # 调用优化器
             result = engine.solve(state, w=None, callback=grid_callback)  # 网格搜索
             
             if not result.is_feasible:
-                print(f'  月 {t+1}: 无可行解')
+                pass  # 无可行解仅记录到日志
                 results.append(MediaOptimizationResult(
                     month=t+1, w_star=0, r_stream=1.0, n_spon=5,
                     media_revenue=0, media_cost=0, media_profit=0,
@@ -307,36 +288,31 @@ def run_media_optimization(
             results.append(mr)
             
             # 输出月度总结
-            if compact:
-                logger.best_decision_summary(
-                    w_star=engine.w_star,
-                    objective=result.objective_value,
-                    e_profit=result.expected_profit,
-                    cvar=result.cvar_profit,
-                    worst=result.worst_case_profit,
-                    ts_adj=ts_adj,
-                    wins=wins,
-                    s_sat=s_sat,
-                    decision={
-                        'p_reg': d.ticketing.p_reg,
-                        'd_sea': d.ticketing.d_sea,
-                        'm_prem': d.ticketing.m_prem,
-                        'p_merc': d.merch.p_merc,
-                        'n_spon': d.merch.n_spon,
-                        'r_stream': d.merch.r_stream,
-                        'n_ads': d.venue.n_ads,
-                        'b_maint': d.venue.b_maint,
-                        'y_star': 1.0 if d.acquisition.y_star else 0.0,
-                        'r_rookie': d.acquisition.r_rookie,
-                        'n_st': d.trade.n_st,
-                        'y_ext': d.contract.y_ext,
-                        'n_min': d.contract.n_min,
-                    }
-                )
-            else:
-                print(f'  月 {t+1:2d}: w*={engine.w_star:.2f}, r_stream={d.merch.r_stream:.2f}, '
-                      f'n_spon={d.merch.n_spon:2d}, 媒体利润=${media_profit:.1f}M, '
-                      f'总利润=${result.expected_profit:.1f}M [{month_time:.1f}s]')
+            logger.best_decision_summary(
+                w_star=engine.w_star,
+                objective=result.objective_value,
+                e_profit=result.expected_profit,
+                cvar=result.cvar_profit,
+                worst=result.worst_case_profit,
+                ts_adj=ts_adj,
+                wins=wins,
+                s_sat=s_sat,
+                decision={
+                    'p_reg': d.ticketing.p_reg,
+                    'd_sea': d.ticketing.d_sea,
+                    'm_prem': d.ticketing.m_prem,
+                    'p_merc': d.merch.p_merc,
+                    'n_spon': d.merch.n_spon,
+                    'r_stream': d.merch.r_stream,
+                    'n_ads': d.venue.n_ads,
+                    'b_maint': d.venue.b_maint,
+                    'y_star': 1.0 if d.acquisition.y_star else 0.0,
+                    'r_rookie': d.acquisition.r_rookie,
+                    'n_st': d.trade.n_st,
+                    'y_ext': d.contract.y_ext,
+                    'n_min': d.contract.n_min,
+                }
+            )
             
             # 状态转移
             realized_scenario = np.random.randint(0, scenarios.size)
@@ -344,35 +320,33 @@ def run_media_optimization(
             state = engine.step(state, result.decision, realized_scenario)
             
             # 状态转移日志
-            if compact:
-                logger.state_transition(
-                    old_cash=old_state.finance.cash,
-                    new_cash=state.finance.cash,
-                    d_cash=state.finance.cash - old_state.finance.cash,
-                    old_debt=old_state.finance.debt,
-                    new_debt=state.finance.debt,
-                    d_debt=state.finance.debt - old_state.finance.debt,
-                    old_roster=len(old_state.roster),
-                    new_roster=len(state.roster),
-                    d_roster=len(state.roster) - len(old_state.roster),
-                    old_salary=old_state.total_salary,
-                    new_salary=state.total_salary,
-                    d_salary=state.total_salary - old_state.total_salary,
-                    old_streak=old_state.chemistry.streak,
-                    new_streak=state.chemistry.streak,
-                    d_streak=state.chemistry.streak - old_state.chemistry.streak,
-                    old_days=old_state.chemistry.days_stable,
-                    new_days=state.chemistry.days_stable,
-                    d_days=state.chemistry.days_stable - old_state.chemistry.days_stable,
-                    old_wr=old_state.chemistry.win_rate_recent,
-                    new_wr=state.chemistry.win_rate_recent,
-                    d_wr=(state.chemistry.win_rate_recent - old_state.chemistry.win_rate_recent) * 100,
-                )
+            logger.state_transition(
+                old_cash=old_state.finance.cash,
+                new_cash=state.finance.cash,
+                d_cash=state.finance.cash - old_state.finance.cash,
+                old_debt=old_state.finance.debt,
+                new_debt=state.finance.debt,
+                d_debt=state.finance.debt - old_state.finance.debt,
+                old_roster=len(old_state.roster),
+                new_roster=len(state.roster),
+                d_roster=len(state.roster) - len(old_state.roster),
+                old_salary=old_state.total_salary,
+                new_salary=state.total_salary,
+                d_salary=state.total_salary - old_state.total_salary,
+                old_streak=old_state.chemistry.streak,
+                new_streak=state.chemistry.streak,
+                d_streak=state.chemistry.streak - old_state.chemistry.streak,
+                old_days=old_state.chemistry.days_stable,
+                new_days=state.chemistry.days_stable,
+                d_days=state.chemistry.days_stable - old_state.chemistry.days_stable,
+                old_wr=old_state.chemistry.win_rate_recent,
+                new_wr=state.chemistry.win_rate_recent,
+                d_wr=(state.chemistry.win_rate_recent - old_state.chemistry.win_rate_recent) * 100,
+            )
             
         except Exception as e:
-            print(f'  月 {t+1}: 错误 - {e}')
-            import traceback
-            traceback.print_exc()
+            # 错误仅记录到日志
+            logger.log(f'月 {t+1}: 错误 - {e}')
             results.append(MediaOptimizationResult(
                 month=t+1, w_star=0, r_stream=1.0, n_spon=5,
                 media_revenue=0, media_cost=0, media_profit=0,
@@ -381,8 +355,9 @@ def run_media_optimization(
             ))
     
     total_time = time.time() - total_start
-    print('-' * 60)
-    print(f'[优化完成] 总耗时: {total_time:.1f}s')
+    
+    # 控制台输出: 完成
+    print(f'[完成] 媒体战略优化 ({total_time:.1f}s)')
     
     # 关闭日志器
     logger.close()
@@ -417,8 +392,7 @@ def plot_media_analysis(
     
     feasible = [r for r in results if r.is_feasible]
     if not feasible:
-        print('[警告] 没有可行解，无法生成图表')
-        return
+        return  # 无可行解，跳过图表生成
     
     # ===== 图1: ROI 敏感性分析（理论计算）=====
     fig, axes = plt.subplots(2, 2, figsize=(12, 10))
@@ -490,7 +464,6 @@ def plot_media_analysis(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(output_path, dpi=150, bbox_inches='tight')
     plt.close()
-    print(f'[任务 4] 已生成 ROI 敏感性图: {output_path}')
     
     # ===== 图2: 优化器选择的媒体策略 vs 风险权重 =====
     fig, axes = plt.subplots(1, 3, figsize=(15, 5))
@@ -545,7 +518,6 @@ def plot_media_analysis(
     output_path = output_dir / 'plots' / 'question_4' / 'risk_vs_media_investment.png'
     plt.savefig(output_path, dpi=150, bbox_inches='tight')
     plt.close()
-    print(f'[任务 4] 已生成风险-媒体关系图: {output_path}')
 
 
 def generate_report(
@@ -558,8 +530,7 @@ def generate_report(
     
     feasible = [r for r in results if r.is_feasible]
     if not feasible:
-        print('[警告] 没有可行解，无法生成报告')
-        return
+        return  # 无可行解，跳过报告生成
     
     # 统计最优配置
     avg_r_stream = np.mean([r.r_stream for r in feasible])
@@ -675,8 +646,7 @@ def generate_report(
     report_path.parent.mkdir(parents=True, exist_ok=True)
     with open(report_path, 'w', encoding='utf-8') as f:
         f.write(report_content)
-    
-    print(f'[任务 4] 已生成战略报告: {report_path}')
+
 
 
 def main():
@@ -689,20 +659,13 @@ def main():
     parser.add_argument('--scenarios', '-n', type=int, default=100, help='场景数量')
     parser.add_argument('--step', '-s', type=float, default=0.1, help='w 网格搜索步长')
     parser.add_argument('--fast', action='store_true', help='快速模式: 2月, 10场景, w步长0.5')
-    parser.add_argument('--compact', '-c', action='store_true', default=True,
-                        help='紧凑日志模式（默认开启）')
-    parser.add_argument('--verbose', '-v', action='store_true', help='详细模式（关闭紧凑日志）')
+    parser.add_argument('--verbose', '-v', action='store_true', help='详细输出')
     parser.add_argument('--seed', type=int, default=42, help='随机种子')
     
     args = parser.parse_args()
     # 确保输出目录始终相对于项目根目录
     output_path = args.output if Path(args.output).is_absolute() else project_root / args.output
     output_dir = Path(output_path)
-    
-    print('=' * 70)
-    print('  NYK-ADMS 任务 4: 媒体战略优化')
-    print('  (真正接入优化器)')
-    print('=' * 70)
     
     # 配置
     n_months = args.months
@@ -713,28 +676,17 @@ def main():
         n_months = 2
         n_scenarios = 10
         w_step = 0.5
-        print('\n[快速模式] 2个月, 10个场景, w步长0.5')
     
     # 加载参数（从 CSV 或使用默认值）
     csv_path = Path(project_root / 'data' / 'params.csv')
     if csv_path.exists():
         params = InputParameters.from_csv(str(csv_path))
-        print(f'  已从配置文件加载参数: {csv_path}')
     else:
         params = InputParameters()
-        print(f'  使用默认参数')
     media_params = params.media
-    
-    print(f'\n[媒体参数配置]')
-    print(f'  - 流媒体基础收入: ${media_params.base_streaming_rev:.1f}M/年')
-    print(f'  - 流媒体弹性: {media_params.streaming_elasticity:.2f}')
-    print(f'  - 赞助商单位收入: ${media_params.base_sponsor_rev_per_unit:.1f}M/年')
-    print(f'  - 品牌媒体提升: {media_params.brand_media_lift:.2f}')
     
     # 运行优化
     total_start = time.time()
-    # verbose 模式关闭 compact
-    compact = args.compact and not args.verbose
     
     results = run_media_optimization(
         n_months=n_months,
@@ -742,42 +694,12 @@ def main():
         w_step=w_step,
         seed=args.seed,
         verbose=args.verbose,
-        compact=compact,
     )
     total_time = time.time() - total_start
     
-    # 生成图表
-    print('\n[生成可视化]')
+    # 生成图表和报告（静默）
     plot_media_analysis(results, media_params, output_dir)
-    
-    # 生成报告
-    print('\n[生成报告]')
     generate_report(results, media_params, output_dir, total_time)
-    
-    # 输出摘要
-    feasible = [r for r in results if r.is_feasible]
-    if feasible:
-        avg_r = np.mean([r.r_stream for r in feasible])
-        avg_n = np.mean([r.n_spon for r in feasible])
-        avg_profit = np.mean([r.media_profit for r in feasible])
-        avg_cost = np.mean([r.media_cost for r in feasible])
-        roi = avg_profit / avg_cost * 100 if avg_cost > 0 else 0
-        
-        print('\n' + '=' * 70)
-        print('  分析完成')
-        print('=' * 70)
-        print(f'\n  优化器选择的媒体策略:')
-        print(f'    - 平均 r_stream = {avg_r:.2f}')
-        print(f'    - 平均 n_spon = {avg_n:.1f}')
-        print(f'    - 年均媒体净利润: ${avg_profit:.1f}M')
-        print(f'    - 媒体投资 ROI: {roi:.1f}%')
-        print(f'\n  生成的文件:')
-        print(f'    - {output_dir}/plots/question_4/media_roi_sensitivity.png')
-        print(f'    - {output_dir}/plots/question_4/risk_vs_media_investment.png')
-        print(f'    - {output_dir}/reports/media_strategy_summary.md')
-        print('=' * 70)
-    else:
-        print('\n[警告] 没有可行解')
 
 
 if __name__ == '__main__':

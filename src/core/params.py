@@ -55,8 +55,8 @@ class FixedParameters:
     D_max: float = 500.0      # 最大债务限额 ($M)
     
     # 阵容约束
-    roster_min: int = 14      # 最少阵容人数 (论文原文: 14 <= |I_t| <= 15)
-    roster_max: int = 15      # 最多阵容人数
+    roster_min: int = 13      # 最少阵容人数 (从CSV: 13)
+    roster_max: int = 18      # 最多阵容人数 (从CSV: 18)
     
     # 经济参数
     baseline_di: float = 70000.0  # 基准可支配收入($/年)
@@ -126,8 +126,8 @@ class ConfigurableParameters:
         cvar_budget_eta: CVaR 预算参数 eta
     """
     # 绩效模型参数 (Eq. 1)
-    a0: float = 0.0           # 胜场映射截距
-    a1: float = 1.0           # 胜场映射斜率
+    a0: float = 0.0         # 胜场映射截距
+    a1: float = 0.82        # 胜场映射斜率
     
     # 化学反应参数 (Eq. 5)
     chem_base: float = 1.0    # 化学基础系数
@@ -191,7 +191,7 @@ class ConfigurableParameters:
     # w* 网格搜索参数
     w_grid_min: float = 0.0     # 权重下界
     w_grid_max: float = 1.0     # 权重上界
-    w_grid_step: float = 0.05   # 网格步长
+    w_grid_step: float = 0.1   # 网格步长
     
     # PPS 权重参数
     w_O: float = 0.25           # PPS进攻权重

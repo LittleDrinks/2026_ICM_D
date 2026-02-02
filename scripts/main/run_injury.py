@@ -143,7 +143,6 @@ def solve_with_injury(
     player_id: str,
     severity: str,
     verbose: bool = True,
-    compact: bool = True,
 ) -> Dict[str, Any]:
     """
     真正调用优化器进行伤病场景重新求解
@@ -180,16 +179,7 @@ def solve_with_injury(
     
     player = base_state.roster[player_id]
     
-    if verbose:
-        print(f"\n{'='*70}")
-        print(f"  T5 伤病分析: {player.name} - {severity.upper()}")
-        print(f"  δ={scenario.delta}, φ_PPS={scenario.phi_PPS}, 恢复期={scenario.recovery_months}月")
-        print(f"{'='*70}")
-    
     # ===== Step 1: 求解 Baseline =====
-    if verbose:
-        print(f"\n[Step 1] 求解 Baseline 最优决策 x*(S_t)...")
-    
     baseline_state = base_state.copy()
     baseline_state.t = 0
     
@@ -197,39 +187,14 @@ def solve_with_injury(
     baseline_result = engine.solve(baseline_state)
     baseline_time = time.time() - start_time
     
-    if verbose:
-        print(f"    ✓ Baseline 求解完成 ({baseline_time:.2f}s)")
-        print(f"      w* = {engine.w_star:.2f}")
-        print(f"      E[Profit] = ${baseline_result.expected_profit:.2f}M")
-        print(f"      CVaR = ${baseline_result.cvar_profit:.2f}M")
-        print(f"      目标值 = {baseline_result.objective_value:.2f}")
-    
     # ===== Step 2: 创建 Injured State =====
-    if verbose:
-        print(f"\n[Step 2] 创建伤病状态 S_t^inj...")
-        print(f"    应用 T5.tex 调整:")
-        print(f"    - PPS: {player.pps:.1f} → {player.pps * scenario.phi_PPS:.1f}")
-        print(f"    - Pot: {player.potential:.2f} → {player.potential * scenario.phi_Pot:.2f}")
-        print(f"    - is_injured: False → True")
-        print(f"    - injury_severity: 0 → {scenario.delta}")
-    
     injured_state = apply_injury_to_state(base_state, player_id, scenario)
     injured_state.t = 0
     
     # ===== Step 3: 求解 Injured State =====
-    if verbose:
-        print(f"\n[Step 3] 求解 Injured 最优决策 x*(S_t^inj)...")
-    
     start_time = time.time()
     injured_result = engine.solve(injured_state)
     injured_time = time.time() - start_time
-    
-    if verbose:
-        print(f"    ✓ Injured 求解完成 ({injured_time:.2f}s)")
-        print(f"      w* = {engine.w_star:.2f}")
-        print(f"      E[Profit] = ${injured_result.expected_profit:.2f}M")
-        print(f"      CVaR = ${injured_result.cvar_profit:.2f}M")
-        print(f"      目标值 = {injured_result.objective_value:.2f}")
     
     # ===== Step 4: 计算决策变化 Δx* =====
     base_d = baseline_result.decision
@@ -256,15 +221,6 @@ def solve_with_injury(
         'y_ext': inj_d.contract.y_ext - base_d.contract.y_ext,
         'n_min': inj_d.contract.n_min - base_d.contract.n_min,
     }
-    
-    if verbose:
-        print(f"\n[Step 4] 决策变化 Δx* = x*(injured) - x*(baseline):")
-        print("-" * 50)
-        for key, delta in delta_decision.items():
-            if abs(delta) > 0.001:
-                direction = "↑" if delta > 0 else "↓"
-                print(f"    {key}: {direction} {abs(delta):.3f}")
-        print("-" * 50)
     
     # 计算性能指标变化
     from src.models.performance import compute_ts_raw, wins_from_strength
@@ -363,19 +319,13 @@ def analyze_all_scenarios_with_optimizer(
     base_state,
     player_id: str,
     verbose: bool = True,
-    compact: bool = True,
 ) -> Dict[str, Any]:
     """分析所有三种伤病场景 (每个场景都调用优化器)"""
     results = {}
     
     for severity in ['light', 'moderate', 'severe']:
-        if verbose:
-            print(f"\n{'#'*70}")
-            print(f"# 场景: {severity.upper()}")
-            print(f"{'#'*70}")
-        
         results[severity] = solve_with_injury(
-            engine, base_state, player_id, severity, verbose, compact
+            engine, base_state, player_id, severity, verbose
         )
     
     return results
@@ -601,14 +551,12 @@ def save_results(
         json_path = output_dir / f"injury_optimizer_{player_id}_{timestamp}.json"
         with open(json_path, 'w', encoding='utf-8') as f:
             json.dump(results, f, indent=2, ensure_ascii=False, default=str)
-        print(f"[INFO] JSON 结果已保存: {json_path}")
     
     # 保存 Markdown 报告
     if report:
         md_path = output_dir / f"injury_optimizer_{player_id}_{timestamp}.md"
         with open(md_path, 'w', encoding='utf-8') as f:
             f.write(report)
-        print(f"[INFO] Markdown 报告已保存: {md_path}")
 
 
 def generate_plots(
@@ -622,8 +570,7 @@ def generate_plots(
         import matplotlib
         matplotlib.use('Agg')
     except ImportError:
-        print("[WARN] matplotlib 未安装，跳过图表生成")
-        return
+        return  # matplotlib 未安装，跳过图表生成
     
     plot_dir = PROJECT_ROOT / config.plot_dir
     plot_dir.mkdir(parents=True, exist_ok=True)
@@ -685,8 +632,6 @@ def generate_plots(
     plt.tight_layout()
     fig3.savefig(plot_dir / 'injury_wins_lost.png', dpi=150)
     plt.close(fig3)
-    
-    print(f"[INFO] 图表已保存至: {plot_dir}")
 
 
 def print_summary(result: Dict[str, Any]):
@@ -763,12 +708,6 @@ def main():
         action="store_true",
         help="静默模式"
     )
-    parser.add_argument(
-        "--compact",
-        type=lambda x: x.lower() in ('true', '1', 'yes'),
-        default=True,
-        help="紧凑日志模式 (默认: True)"
-    )
     
     args = parser.parse_args()
     config = CONFIG
@@ -781,12 +720,12 @@ def main():
         config.n_scenarios = config.n_scenarios_fast
         config.w_grid_step = config.w_grid_step
     
-    # 列出球员
+    # 列出球员 (这是一个信息查询功能，保留输出)
     if args.list:
         roster_path = PROJECT_ROOT / config.roster_file
         if roster_path.exists():
             df = pd.read_csv(roster_path)
-            print("\n可分析球员列表:")
+            print("\\n可分析球员列表:")
             print("-" * 60)
             print(f"{'ID':<8} {'姓名':<20} {'位置':<6} {'PPS':<8} {'薪资(M)':<10}")
             print("-" * 60)
@@ -798,26 +737,16 @@ def main():
     # 确定分析球员
     player_id = args.player or config.default_player_id
     
-    print(f"\n[INFO] NYK-ADMS Task 5: 伤病影响量化分析 (优化器版)")
-    print(f"[INFO] 分析球员: {player_id}")
-    print(f"[INFO] 快速模式: {'是' if args.fast else '否'}")
-    
     # 初始化引擎
-    print(f"\n[INFO] 初始化优化引擎...")
     try:
         engine, initial_state, params = create_engine_and_state(
-            config, fast=args.fast, verbose=not args.quiet
+            config, fast=args.fast, verbose=False
         )
     except Exception as e:
-        print(f"[ERROR] 引擎初始化失败: {e}")
-        import traceback
-        traceback.print_exc()
         sys.exit(1)
     
     # 验证球员存在
     if player_id not in initial_state.roster:
-        print(f"[ERROR] 球员 {player_id} 不在阵容中")
-        print("使用 --list 查看可用球员")
         sys.exit(1)
     
     player = initial_state.roster[player_id]
@@ -826,46 +755,73 @@ def main():
         'name': player.name,
     }
     
+    # 创建日志器
+    from src.utils.optimization_logger import OptimizationLogger
+    logger = OptimizationLogger(
+        log_dir=str(PROJECT_ROOT / config.output_dir).replace('reports', 'logs'),
+        prefix='injury',
+        console=False,
+        file=True,
+    )
+    
+    # 控制台输出: 开始
+    n_scenarios_text = "3场景" if (args.all or args.report) else f"{args.severity}场景"
+    print(f"[开始] 伤病分析 ({player.name}, {n_scenarios_text})")
+    if logger.log_path:
+        print(f"[日志] {logger.log_path}")
+    
+    logger.section("伤病分析开始")
+    logger.info(f"球员: {player.name} ({player_id})")
+    logger.info(f"场景: {n_scenarios_text}")
+    
     # 执行分析
     if args.all or args.report:
-        print(f"\n[INFO] 分析所有三种伤病场景 (调用优化器 x3)...")
+        logger.info("分析所有场景 (light/moderate/severe)")
         results = analyze_all_scenarios_with_optimizer(
             engine, initial_state, player_id, 
-            verbose=not args.quiet,
-            compact=args.compact
+            verbose=False
         )
         
-        # 打印摘要
-        if not args.quiet:
-            for sev in ['light', 'moderate', 'severe']:
-                print_summary(results[sev])
+        # 记录结果
+        for severity, result in results.items():
+            if 'error' not in result:
+                logger.summary(f"{severity}场景", {
+                    'E[Profit]变化': f"${result.get('impact', {}).get('expected_profit_change', 0):+.2f}M",
+                    'CVaR变化': f"${result.get('impact', {}).get('cvar_change', 0):+.2f}M",
+                    '胜场损失': f"{result.get('impact', {}).get('wins_lost', 0):.1f}场",
+                })
         
         # 生成报告
         if args.report:
-            print(f"\n[INFO] 生成优化器分析报告...")
             report = generate_optimizer_report(results, player_info, config)
             save_results(results, report, player_id, config)
             
             if config.generate_plots:
-                print(f"[INFO] 生成可视化图表...")
                 generate_plots(results, player_info, config)
     else:
         # 单一场景分析
-        print(f"\n[INFO] 分析伤病场景: {args.severity} (调用优化器)")
+        logger.info(f"分析单一场景: {args.severity}")
         result = solve_with_injury(
             engine, initial_state, player_id, args.severity, 
-            verbose=not args.quiet,
-            compact=args.compact
+            verbose=False
         )
         
-        if not args.quiet:
-            print_summary(result)
+        # 记录结果
+        if 'error' not in result:
+            logger.summary(f"{args.severity}场景", {
+                'E[Profit]变化': f"${result.get('impact', {}).get('expected_profit_change', 0):+.2f}M",
+                'CVaR变化': f"${result.get('impact', {}).get('cvar_change', 0):+.2f}M",
+            })
         
         # 保存结果
         results = {args.severity: result}
         save_results(results, "", player_id, config)
     
-    print(f"\n[INFO] 分析完成! (优化器真正调用)")
+    # 控制台输出: 完成
+    print(f"[完成] 伤病分析")
+    
+    logger.section("伤病分析完成")
+    logger.close()
 
 
 if __name__ == "__main__":

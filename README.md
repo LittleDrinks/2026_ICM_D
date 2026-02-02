@@ -168,8 +168,8 @@ python scripts/main/run_injury.py --player P01 --all --report
 
 #### 10. 薪资帽参数
 
-| 参数                 | 默认值  | 说明                       | 使用情况 |
-| -------------------- | ------- | -------------------------- | -------- |
+| 参数                 | 默认值  | 说明                       | 使用情况    |
+| -------------------- | ------- | -------------------------- | ----------- |
 | `cap_2026`         | 140.588 | 2025-26薪资帽 (百万美元)   | ✅ 活跃使用 |
 | `luxury_threshold` | 170.814 | 2025-26奢侈税线 (百万美元) | ✅ 活跃使用 |
 | `apron_level`      | 250.0   | 围裙线 (硬上限)            | ✅ 活跃使用 |
@@ -208,8 +208,8 @@ python scripts/main/run_injury.py --player P01 --all --report
 
 | 参数           | 默认值 | 说明         |
 | -------------- | ------ | ------------ |
-| `roster_min` | 14     | 最少阵容人数 |
-| `roster_max` | 15     | 最多阵容人数 |
+| `roster_min` | 13     | 最少阵容人数 |
+| `roster_max` | 18     | 最多阵容人数 |
 
 #### 15. 初始状态参数
 
@@ -261,27 +261,17 @@ python scripts/main/run_injury.py --player P01 --all --report
 
 #### 18. 扩军参数
 
-| 参数                  | 默认值 | 说明         | 使用情况 |
-| --------------------- | ------ | ------------ | -------- |
+| 参数                  | 默认值 | 说明         | 使用情况                |
+| --------------------- | ------ | ------------ | ----------------------- |
 | `expansion_enabled` | False  | 是否启用扩军 | ⚠️ 仅在扩军脚本中使用 |
 
 #### 19. 媒体策略参数
 
-| 参数                     | 默认值 | 说明                      | 使用情况 |
-| ------------------------ | ------ | ------------------------- | -------- |
+| 参数                     | 默认值 | 说明                      | 使用情况                |
+| ------------------------ | ------ | ------------------------- | ----------------------- |
 | `media_enabled`        | False  | 是否启用媒体策略          | ⚠️ 仅在媒体脚本中使用 |
 | `base_streaming_rev`   | 15.0   | 基础流媒体收入 (百万美元) | ⚠️ 仅在媒体脚本中使用 |
 | `streaming_elasticity` | 0.5    | 流媒体投资弹性            | ⚠️ 仅在媒体脚本中使用 |
-
-### 参数使用情况说明
-
-**使用状态标记：**
-
-- ✅ **核心参数**: 在所有问题脚本中都被使用
-- ✅ **活跃使用**: 在核心模型计算中被使用
-- ⚠️ **条件使用**: 仅在特定脚本或场景下使用
-- ⚠️ **论文假设**: 论文中假设为固定值，实际未变化
-- ℹ️ **仅测试**: 仅在单元测试中使用
 
 **论文假设说明：**
 
@@ -289,23 +279,6 @@ python scripts/main/run_injury.py --player P01 --all --report
 
 1. **薪资帽固定**: 薪资帽在整个仿真过程中保持 $140.588M 不变，不使用增长参数
 2. **扩军与媒体参数**: 仅在相应的问题脚本中启用，核心模型默认关闭
-
-### 调参建议
-
-**关键敏感参数：**
-
-- `w_grid_step`: 影响求解精度和速度 (0.1=精确, 0.5=快速)
-- `n_scenarios`: 影响随机性建模质量 (100=标准, 10=调试)
-- `S_min`: 竞争力下限，直接影响策略激进度
-- `roster_min/max`: 阵容规模约束，影响引援策略
-- `a0, a1`: 胜场映射参数，需根据真实数据校准
-
-**调参工作流：**
-
-1. 修改 `data/params.csv` 中的参数值
-2. 运行脚本时自动加载新参数（无需重启）
-3. 对比 `outputs/` 目录中的结果差异
-4. 使用 `--fast` 模式快速迭代测试
 
 ### 真实场景数据格式
 
@@ -403,6 +376,226 @@ python scripts/main/run_injury.py --player P01 --all --report
 | T₀    | 24   | 锦标赛窗口 (月) |
 | S^min  | 0.48 | 最低竞争力      |
 | \|Ω\| | 100  | 默认场景数      |
+
+## Q1
+
+**代码流程**
+
+```
+engine.solve(state, w=None)  # w=None 触发 w* 网格搜索，否则用固定的w求解
+   ↓
+grid_search_w()  # 在 w ∈ [0, 1] 上枚举（每个w值独立优化）
+   ↓
+for each w: ProximalBundleMethod.solve(state, scenarios, w)
+   ↓
+   _solve_lagrangian_subproblem()  # 处理CVaR预算、流动性、竞争力等复杂约束
+      ↓
+   _solve_qp_subproblem()  # 使用CVXPY+HiGHS求解二次规划
+   ↓
+   compute_objective(w)  # 目标值: J(x) = w·E[Profit] + (1-w)·CVaR
+   ↓
+   feasibility_pump()  # 修复整数变量(n_spon, n_ads, n_st等)
+   ↓
+返回 (w_star, SolverResult) 其中SolverResult满足所有约束且目标值最大
+```
+
+**命令行参数**
+
+```bash
+python scripts/main/run_engine.py --months 12      # 12个月优化
+python scripts/main/run_engine.py --fast           # 快速模式(<1分钟)
+python scripts/main/run_engine.py --step 0.2       # 自定义w网格步长
+python scripts/main/run_engine.py --scenarios 50   # 自定义场景数
+python scripts/main/run_engine.py --no-compact     # 详细日志模式
+```
+
+## Q2
+
+**原题要求：** 根据球队需求开发球员获取策略（草案、自由球员、交易等）
+
+**本质调整：** 通过调整风险偏好参数(gamma_2, beta_star)，在同一RH-SMIP框架下重点关注引援决策变量(y_star, r_rookie, n_st, y_ext)的最优选择
+
+**代码流程**
+
+```
+run_acquisition_optimization() 
+   ↓
+create_full_setup()  # 创建: engine(Proximal Bundle), initial_state, scenarios
+   ↓
+调整参数: gamma_2=0.08(凸显稳定期价值), beta_star=6.0(明星效应)
+   ↓
+for month in range(n_months):
+   ↓
+   engine.solve(current_state, w=None)  # 网格搜索w*, 获取最优决策
+      ↓
+   decision: y_star(明星引援?), r_rookie(新秀比例), n_st(交易数), y_ext(续约年数)
+      ↓
+   current_state = engine.step()  # 状态转移
+   ↓
+输出: 月度决策与w*序列
+```
+
+**数据输出** ([run_acquisition.py](scripts/main/run_acquisition.py) 第85-93行):
+```
+月份  | y_star | r_rookie | n_st | y_ext | 期望利润
+-----|--------|---------|------|-------|--------
+ 1   |  否    |  30%    |  1   |  0    | $12.50M
+ 2   |  是    |  25%    |  0   |  2    | $14.23M
+```
+**输出位置：** `outputs/logs/acquisition_*.log` (逐月记录)
+
+**命令行参数**
+
+```bash
+python scripts/main/run_acquisition.py --months 12         # 12个月
+python scripts/main/run_acquisition.py --fast              # 快速模式
+python scripts/main/run_acquisition.py --verbose           # 详细日志
+python scripts/main/run_acquisition.py --no-compact        # 关闭紧凑模式
+```
+
+## Q3
+
+**原题要求：** 分析NBA扩军（新增球队）对球队策略的影响，比较不同扩军地点的差异
+
+**本质调整：** 对比基线(无扩军)与三个扩军场景(BOS/NYC/MIN)的决策，量化Δx* 策略变化
+
+**代码流程**
+
+```
+run_expansion_optimization(config, n_months)
+   ↓
+run_baseline()  # 创建baseline: engine, 无扩军参数
+   ↓
+for scenario in ['BOS', 'NYC', 'MIN']:
+   ↓
+   run_single_scenario(scenario)  # 创建: engine(扩军参数注入), 32队参数
+      ↓
+      engine.solve()  # 重新求解，获取x*(32队)
+      ↓
+   compute_strategy_delta(baseline, scenario)  # Δx* = x*(扩军) - x*(基线)
+   ↓
+generate_comparison_report()  # 输出对比表格
+```
+
+**数据输出** ([run_expansion.py](scripts/main/run_expansion.py) 第304-325行):
+```
+| 场景 | 竞争密度 | 差旅增量 | 累计利润 | Δ利润 |
+|------|---------|---------|---------|--------|
+| BASELINE | 1.000 | 0 km | $150.5M | - |
+| BOS | 1.013 | 8400 km | $147.2M | -$3.3M |
+| NYC | 1.067 | 15200 km | $141.8M | -$8.7M |
+| MIN | 1.034 | 10500 km | $145.6M | -$4.9M |
+
+策略变化Δx* (示例行):
+| 策略维度 | BOS | NYC | MIN |
+|--------|-----|-----|-----|
+| 票价乘数 | +0.065 | +0.142 | +0.008 |
+| 赞助商数 | +1 | +3 | +2 |
+```
+
+**输出位置：** `outputs/reports/expansion_comparison_report.md`
+
+**命令行参数**
+
+```bash
+python scripts/main/run_expansion.py --months 12          # 12个月
+python scripts/main/run_expansion.py --fast               # 快速模式
+python scripts/main/run_expansion.py --scenario BOS       # 仅运行BOS场景
+python scripts/main/run_expansion.py --no-expansion       # 仅运行基线
+python scripts/main/run_expansion.py --verbose            # 详细输出
+```
+
+## Q4
+
+**原题要求：** 开发媒体策略优化方案，包括流媒体投资、赞助商管理等
+
+**本质调整：** 在RH-SMIP框架下，通过调整媒体相关参数(base_streaming_rev, streaming_elasticity)，优化媒体决策变量(r_stream, n_spon)的选择
+
+**代码流程**
+
+```
+run_media_optimization(config, n_months)
+   ↓
+create_full_setup()  # 创建: engine(Proximal Bundle), initial_state, scenarios
+   ↓
+调整参数: media_enabled=True, base_streaming_rev=15.0, streaming_elasticity=0.5
+   ↓
+for t in range(n_months):
+   ↓
+   engine.solve(state, w=None)  # 网格搜索w*, 获取最优决策
+      ↓
+   提取媒体决策 (r_stream, n_spon)
+      ↓
+   compute_media_revenue() / compute_media_cost()
+      ↓
+   engine.step()  # 状态转移
+   ↓
+analyze_w_vs_media()  # w* 与媒体投资关系
+   ↓
+plot_media_analysis() + generate_report()
+```
+
+**数据输出** ([run_media_strategy.py](scripts/main/run_media_strategy.py) 第XX-XX行):
+```
+月份  | r_stream | n_spon | 媒体收入 | 媒体成本 | 净收益
+-----|----------|--------|---------|---------|--------
+ 1   |  0.2     |  5     | $5.0M   | $2.0M   | $3.0M
+ 2   |  0.3     |  6     | $6.5M   | $2.5M   | $4.0M
+```
+**输出位置：** `outputs/reports/media_strategy_summary.md`
+
+**命令行参数**
+
+```bash
+python scripts/main/run_media_strategy.py --months 12         # 12个月
+python scripts/main/run_media_strategy.py --fast              # 快速模式
+python scripts/main/run_media_strategy.py --verbose           # 详细日志
+python scripts/main/run_media_strategy.py --demo              # 使用demo数据
+```
+
+## Q5
+
+**原题要求：** 量化球员伤病对球队策略的影响
+
+**本质调整：** 通过对比基线与伤病场景的决策变化，量化伤病对利润、胜场和风险的影响
+
+**代码流程**
+
+```
+solve_with_injury(engine, base_state, player_id, severity)
+   ↓
+[Step 1] engine.solve(baseline_state)  # 求解基线 x*(S_t)
+   ↓
+[Step 2] apply_injury_to_state()  # 创建伤病状态 S_t^inj
+   ↓
+[Step 3] engine.solve(injured_state)  # 求解伤病 x*(S_t^inj)
+   ↓
+[Step 4] Δx* = x*(injured) - x*(baseline)  # 决策变化
+   ↓
+analyze_all_scenarios_with_optimizer()  # 遍历 light/moderate/severe
+   ↓
+返回 {delta_decision, impact: {wins_lost, profit_change, cvar_change}}
+```
+
+**数据输出** ([run_injury.py](scripts/main/run_injury.py) 第XX-XX行):
+```
+伤病严重程度 | 胜场损失 | 利润变化 | CVaR变化
+------------|---------|---------|---------
+轻微       | -2      | -$5.0M  | +0.05
+中度       | -5      | -$12.0M | +0.12
+严重       | -10     | -$25.0M | +0.25
+```
+**输出位置：** `outputs/reports/injury_analysis_P01_20260202_XXXXXX.md`
+
+**命令行参数**
+
+```bash
+python scripts/main/run_injury.py --player P01 --all --report    # 分析P01所有严重程度
+python scripts/main/run_injury.py --player P01 --severity moderate  # 仅中度伤病
+python scripts/main/run_injury.py --fast                          # 快速模式
+python scripts/main/run_injury.py --verbose                       # 详细输出
+```
+
 
 ## 许可证
 

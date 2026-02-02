@@ -33,6 +33,15 @@ configurable:
   w_grid_min: 0.0
   w_grid_max: 1.0
   w_grid_step: 0.05
+  
+  # PPS 权重参数
+  w_O: 0.25
+  w_I: 0.15
+  w_P: 0.15
+  w_D: 0.15
+  w_R: 0.10
+  w_A: 0.10
+  w_B: 0.10
 
   # CVXPY/HiGHS 求解器配置
   solver_backend: "HIGHS"        # CVXPY 后端: HIGHS, ECOS, SCS
@@ -69,16 +78,23 @@ configurable:
   cvar_budget_eta: 0.25          # CVaR 预算比例
   
   # 阵容
-  roster_min: 14
-  roster_max: 15
+  roster_min: 13
+  roster_max: 18
   
   # 绩效模型参数
-  a0: 0.0                        # 胜场映射截距 (Eq. 1)
-  a1: 1.0                        # 胜场映射斜率
+  a0: 0.0                      # 胜场映射截距 (Eq. 1)
+  a1: 0.82                       # 胜场映射斜率
 
 # 初始状态
 initial:
-  cash: 50.0       # 初始现金 (百万)
-  debt: 0.0        # 初始债务 (百万)
-  days_stable: 30  # 稳定天数
-  streak: 0        # 连胜/连败
+  cash: 50.0         # 初始现金 (百万)
+  debt: 0.0          # 初始债务 (百万)
+  cap_2026: 140.588  # 2025-26工资帽 (百万)
+  luxury_tax_threshold: 170.814  # 奢侈税阈值 (百万)
+  apron: 250.0       # 围裙线 (百万)
+  days_stable: 90    # 稳定天数
+  streak: 3          # 连胜/连败
+  initial_fan_sat: 0.7       # 初始球迷满意度
+  initial_brand: 3000.0      # 初始品牌价值 (百万)
+  rho_mu: 0.1        # DRO均值偏差半径
+  rho_sigma: 0.2     # DRO标准差偏差半径
