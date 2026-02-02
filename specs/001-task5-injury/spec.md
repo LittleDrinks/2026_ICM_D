@@ -68,15 +68,16 @@ Team faces severe injury to star player (delta=0.8) requiring 6-month recovery. 
 ### Functional Requirements
 
 - **FR-001**: System MUST accept injury severity parameter delta (0.2, 0.5, or 0.8) as deterministic input
+- **FR-001b**: System MUST accept injury onset month as input parameter, with default value of current month; user may specify future months for prospective analysis
 - **FR-002**: System MUST compute injury-adjusted player performance indicators: PPS_i*,t^inj = phi_PPS(delta) * PPS_i*,t and Pot_i*,t^inj = phi_Pot(delta) * Pot_i*,t
-- **FR-003**: System MUST apply injury adjustments only for specified recovery duration (1/3/6 months) and revert to baseline afterward
+- **FR-003**: System MUST apply injury adjustments only for specified recovery duration (1/3/6 months) starting from injury onset month and revert to baseline afterward
 - **FR-004**: System MUST recalculate team strength: TS_t^inj = TS_t - w_i*(1-phi_PPS(delta))*PPS_i*,t
 - **FR-005**: System MUST compute injury-adjusted win probability as monotone function: WinProb_t^inj = f_win(TS_t^inj)
 - **FR-006**: System MUST apply ticket revenue adjustment: R_t^ticket(delta) = R_t^ticket * (WinProb_t^inj / WinProb_t)
 - **FR-007**: System MUST apply star-driven revenue adjustment per hard-coded rule (unchanged for light, (1-delta) multiplier for moderate/severe)
 - **FR-008**: System MUST calculate total revenue: R_t^inj = R_t^ticket(delta) + R_t^star(delta) + R_t^baseline
-- **FR-009**: System MUST re-solve rolling-horizon optimization producing decision vector x_t*(delta) for each scenario
-- **FR-010**: System MUST handle state transitions at injury window boundaries deterministically
+- **FR-009**: System MUST re-solve rolling-horizon optimization over entire remaining horizon T (from current month to horizon end) with injury-adjusted state during recovery window and baseline state afterward, producing decision vector x_t*(delta) for each scenario
+- **FR-011**: System MUST perform parallel optimization on two baseline scenarios for comparison: (1) no-injury healthy baseline (all players at baseline state, no injury adjustments), and (2) current running state (continuing current decisions without injury intervention)
 
 ### Key Entities
 
@@ -93,11 +94,11 @@ Team faces severe injury to star player (delta=0.8) requiring 6-month recovery. 
 - **SC-001**: Ticket revenue during recovery window is strictly less than baseline (R_t^ticket(delta) < R_t^ticket for all phi_PPS(delta) < 1)
 - **SC-002**: Star-driven revenue unchanged for light injury, reduced by (1-delta) for moderate and severe injuries
 - **SC-003**: Total revenue calculation produces deterministic output without ambiguity
-- **SC-004**: Optimization engine successfully re-solves for all three scenarios producing decision vectors x_t*(0.2), x_t*(0.5), x_t*(0.8)
+- **SC-004**: Optimization engine successfully re-solves for all three scenarios producing decision vectors x_t*(0.2), x_t*(0.5), x_t*(0.8) against two baselines: (1) no-injury healthy baseline, and (2) current running state, enabling both absolute impact quantification and relative operational adjustment assessment
 - **SC-005**: Re-optimized decisions reflect only deterministic state changes, no discretionary overrides
 - **SC-006**: Injury adjustments revert to baseline after recovery period expires
 - **SC-007**: Edge cases handled consistently without exceptions
-- **SC-008**: Comparative analysis quantifies decision differences across injury severity levels
+- **SC-008**: Comparative analysis delivers **layered output**: Executive Summary (key revenue impacts, decision recommendations for each scenario) for management, plus Technical Detail (full reoptimized decision sequences x_t*(0.2), x_t*(0.5), x_t*(0.8) with revenue profiles) for analytical use
 
 ## Assumptions
 
@@ -107,3 +108,13 @@ Team faces severe injury to star player (delta=0.8) requiring 6-month recovery. 
 - Baseline revenue projections available from Task 1
 - Optimization horizon T accommodates all recovery scenarios (minimum 6 months)
 - Player performance indicators transition smoothly at recovery boundaries
+
+## Clarifications
+
+### Session 2026-02-02
+
+- Q1: How is the injured core player i* identified and specified? → A: User explicitly selects injured player from dropdown/input interface each time the module is invoked (Option A). This allows management to evaluate impact across different key players, not just pre-defined ones.
+- Q2: When does the injury occur and when are adjustments applied? → A: System defaults to current month but allows user to specify future months for prospective analysis (Option D). Supports both immediate response ("what if now") and forward-looking planning ("what if next month").
+- Q3: What is the time range for optimization re-solve? → A: Re-optimize entire remaining horizon T from current/injury month to horizon end, with injury adjustments during recovery window and baseline state afterward (Option A). Provides complete strategic insight with monthly time-scale computational feasibility.
+- Q4: What analysis and decision recommendations should Task 5 output? → A: Layered output with Executive Summary (key revenue impacts, recommendations) for management and Technical Detail (full reoptimized decision sequences and revenue profiles) for analytical stakeholders (Option D).
+- Q5: Against what baseline should injury scenarios be analyzed and compared? → A: Two complementary baselines (Option C): (1) no-injury healthy baseline for absolute impact quantification, and (2) current running state for relative operational adjustment. Enables both scientific reference and practical decision-making.
