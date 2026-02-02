@@ -148,6 +148,10 @@ class ConfigurableParameters:
     w_grid_max: float = 1.0     # 权重上界
     w_grid_step: float = 0.05   # 网格步长
     
+    # Task 3: Expansion Plumbing (Inject params here to avoid signature changes)
+    expansion_params: Optional['ExpansionParameters'] = None
+    expansion_context: Optional[dict] = field(default_factory=dict)
+    
     def __post_init__(self):
         """验证参数范围"""
         assert self.n_scenarios > 0, f"n_scenarios must be > 0, got {self.n_scenarios}"
@@ -201,6 +205,43 @@ class InitialStateParameters:
 
 
 @dataclass
+class ExpansionParameters:
+    """
+    Task 3: 扩军冲击参数 (Expansion Shock Parameters)
+    参考: T3.tex
+    """
+    # 核心开关
+    ENABLED: bool = False
+    
+    # 扩军球队参数
+    NEW_TEAMS_COUNT: int = 2
+    N_0: int = 30
+    DELTA_26_27: float = 0.30  # Year 1 weak team factor
+    DELTA_27_28: float = 0.20  # Year 2 weak team factor
+    
+    # 成本参数 ($M)
+    CD_TRAVEL: float = 0.012  # $12k / 1000km  (unit: $M / 1000km -> 0.012)
+    LAMBDA_COMP: float = 0.20 # Competition density multiplier
+    
+    # 收入参数 (Elasticity/Growth factors)
+    XI_NAT: float = 0.06      # National TV growth
+    XI_RSN: float = 0.50      # RSN growth sensitivity to wins
+    PSI_RSN: float = 0.35     # RSN competition penalty
+    XI_STR: float = 0.10      # Streaming growth
+    PSI_STR: float = 0.20     # Streaming competition penalty
+    XI_GATE: float = 0.60     # Gate sensitivity to wins
+    PSI_GATE: float = 0.15    # Gate competition penalty
+    XI_MERCH: float = 0.45    # Merch sensitivity to wins
+    XI_STORY: float = 0.05    # Merch "storyline" growth
+    XI_SPON: float = 0.55     # Sponsor sensitivity to wins
+    PSI_SPON: float = 0.25    # Sponsor competition penalty
+    
+    # 扩军选秀参数
+    PROTECTED_COUNT: int = 8
+    PICK_PROB: float = 0.08   # p_pick
+
+
+@dataclass
 class InputParameters:
     """
     完整输入参数集 (Table 1)
@@ -209,10 +250,12 @@ class InputParameters:
         fixed: 固定参数
         configurable: 可配置参数
         initial: 初始状态参数
+        expansion: 扩军参数 (Task 3)
     """
     fixed: FixedParameters = field(default_factory=FixedParameters)
     configurable: ConfigurableParameters = field(default_factory=ConfigurableParameters)
     initial: InitialStateParameters = field(default_factory=InitialStateParameters)
+    expansion: ExpansionParameters = field(default_factory=ExpansionParameters)
     
     @classmethod
     def from_csv(cls, path: str) -> 'InputParameters':
@@ -228,6 +271,7 @@ class InputParameters:
         fixed_data = {}
         config_data = {}
         initial_data = {}
+        expansion_data = {}
         
         type_converters = {
             'int': int,
@@ -257,20 +301,21 @@ class InputParameters:
                     config_data[name] = value
                 elif category == 'initial':
                     initial_data[name] = value
+                elif category == 'expansion':
+                    expansion_data[name] = value
         
         # 过滤 None 值
         fixed_data = {k: v for k, v in fixed_data.items() if v is not None}
         config_data = {k: v for k, v in config_data.items() if v is not None}
         initial_data = {k: v for k, v in initial_data.items() if v is not None}
-        
-        # 确保数据类型正确(有些可选参数可能是None)
-        # 注意: 这里假设 dataclass 的 __init__ 会处理默认值, 若CSV中缺少某些键, 则使用默认值
+        expansion_data = {k: v for k, v in expansion_data.items() if v is not None}
         
         fixed = FixedParameters(**fixed_data)
         configurable = ConfigurableParameters(**config_data)
         initial = InitialStateParameters(**initial_data)
+        expansion = ExpansionParameters(**expansion_data)
         
-        return cls(fixed=fixed, configurable=configurable, initial=initial)
+        return cls(fixed=fixed, configurable=configurable, initial=initial, expansion=expansion)
 
     def to_csv(self, path: str) -> None:
         """
@@ -339,6 +384,12 @@ class InputParameters:
             'initial_fan_sat': '初始球迷满意度',
             'initial_brand': '初始品牌价值($M)',
             'roster_file': '阵容文件路径',
+            # Expansion
+            'ENABLED': '是否启用扩军',
+            'NEW_TEAMS_COUNT': '新增球队数量',
+            'CD_TRAVEL': '单位距离差旅成本系数',
+            'LAMBDA_COMP': '竞争密度乘数',
+            'XI_NAT': '全美电视收入增长系数',
         }
         
         def get_type_name(value) -> str:
@@ -369,6 +420,7 @@ class InputParameters:
         process_section('fixed', self.fixed)
         process_section('configurable', self.configurable)
         process_section('initial', self.initial)
+        process_section('expansion', self.expansion)
         
         with open(path, 'w', encoding='utf-8', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=['category', 'name', 'value', 'type', 'description', 'min', 'max'])
@@ -392,8 +444,9 @@ class InputParameters:
         fixed = FixedParameters(**data.get('fixed', {}))
         configurable = ConfigurableParameters(**data.get('configurable', {}))
         initial = InitialStateParameters(**data.get('initial', {}))
+        expansion = ExpansionParameters(**data.get('expansion', {}))
         
-        return cls(fixed=fixed, configurable=configurable, initial=initial)
+        return cls(fixed=fixed, configurable=configurable, initial=initial, expansion=expansion)
     
     def to_yaml(self, path: str) -> None:
         """
@@ -407,6 +460,7 @@ class InputParameters:
             'fixed': asdict(self.fixed),
             'configurable': asdict(self.configurable),
             'initial': asdict(self.initial),
+            'expansion': asdict(self.expansion),
         }
         
         with open(path, 'w', encoding='utf-8') as f:

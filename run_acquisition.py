@@ -1,190 +1,157 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-球员获取策略 CLI 入口 (T002)
+NYK-ADMS Problem 2: 球员获取策略优化
 
 用法:
-    python run_acquisition.py --demo
-    python run_acquisition.py --data data/real
+    conda activate mcm
+    python run_acquisition.py --fast   # 快速模式 (推荐测试)
+    python run_acquisition.py          # 完整模式
 
-输出:
-    - outputs/reports/acquisition_strategy.json
+问题描述:
+    基于 run_engine 的决策引擎，专注于球员获取策略优化。
+    与 Problem 1 使用相同的优化框架，但重点关注：
+    - y_star (是否引进明星球员)
+    - r_rookie (新秀投入比例)
+    - n_st (短期交易数量)
+    - y_ext (续约年数)
 """
 
-import argparse
-import json
 import sys
+import argparse
 from pathlib import Path
-from typing import Optional
+from dataclasses import dataclass
 
-# 确保 src 在 Python 路径中
-PROJECT_ROOT = Path(__file__).parent
-sys.path.insert(0, str(PROJECT_ROOT))
+# 添加项目路径
+sys.path.insert(0, str(Path(__file__).parent))
 
-
-def parse_args() -> argparse.Namespace:
-    """解析命令行参数"""
-    parser = argparse.ArgumentParser(
-        description="NYK-ADMS 球员获取策略决策引擎",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-示例:
-    python run_acquisition.py --demo              # 使用 demo 数据运行
-    python run_acquisition.py --data data/real    # 使用真实数据运行
-    python run_acquisition.py --demo --w 0.7      # 覆盖 w* 权重
-        """,
-    )
-    
-    parser.add_argument(
-        "--demo",
-        action="store_true",
-        help="使用 data/demo 目录下的 mock 数据运行",
-    )
-    
-    parser.add_argument(
-        "--data",
-        type=str,
-        default=None,
-        help="CSV 输入目录路径 (若未指定 --demo 则必需)",
-    )
-    
-    parser.add_argument(
-        "--w",
-        type=float,
-        default=None,
-        help="覆盖 w* 权重 (利润-绩效权衡参数, 0-1)",
-    )
-    
-    parser.add_argument(
-        "--output",
-        type=str,
-        default="outputs/reports",
-        help="输出目录路径 (默认: outputs/reports)",
-    )
-    
-    parser.add_argument(
-        "--verbose",
-        "-v",
-        action="store_true",
-        help="显示详细日志",
-    )
-    
-    return parser.parse_args()
+from run_shared import (
+    BaseConfig,
+    apply_fast_mode,
+    convert_config_to_params,
+    create_initial_state,
+    run_optimization_loop,
+    setup_engine,
+    generate_scenario_set,
+    add_common_args,
+    apply_args_to_config,
+)
 
 
-def run_acquisition_strategy(
-    data_dir: Path,
-    output_dir: Path,
-    w_override: Optional[float] = None,
-    verbose: bool = False,
-) -> dict:
+@dataclass
+class AcquisitionConfig(BaseConfig):
+    """Problem 2 配置 - 继承基础配置"""
+    
+    # 可以覆盖某些默认值
+    # 例如：更注重阵容稳定性
+    gamma_2: float = 0.08  # 提高稳定期系数
+    
+    # 引援相关
+    beta_star: float = 6.0  # 明星效应略高
+
+
+# 默认配置实例
+ACQUISITION_CONFIG = AcquisitionConfig()
+
+
+def run_acquisition_optimization(config: AcquisitionConfig, n_months: int = 12, verbose: bool = True):
     """
-    运行球员获取策略决策引擎
+    运行 Problem 2 优化
+    """
+    print("\n" + "=" * 70)
+    print("  NYK-ADMS Problem 2: 球员获取策略优化")
+    print("=" * 70)
     
-    Args:
-        data_dir: CSV 输入目录
-        output_dir: 输出目录
-        w_override: 可选的 w* 权重覆盖
-        verbose: 是否显示详细日志
+    # 转换配置
+    print("[1] 加载配置...")
+    params = convert_config_to_params(config)
+    
+    # 创建初始状态
+    print("[2] 创建初始状态...")
+    initial_state = create_initial_state(config)
+    print(f"    阵容: {len(initial_state.roster)} 人, 薪资: ${initial_state.total_salary:.1f}M")
+    
+    # 创建引擎
+    print("[3] 初始化引擎...")
+    engine = setup_engine(params, verbose=False)
+    
+    # 生成场景
+    print(f"[4] 生成 {config.n_scenarios} 个场景...")
+    scenarios = generate_scenario_set(engine, initial_state, config.random_seed)
+    
+    # 运行优化循环
+    def on_month_end(state, result, t):
+        """每月结束后输出引援相关决策"""
+        if result.is_feasible:
+            d = result.decision
+            acq_info = []
+            if d.acquisition.y_star:
+                acq_info.append("引进球星")
+            if d.acquisition.r_rookie > 0.3:
+                acq_info.append(f"新秀投入{d.acquisition.r_rookie*100:.0f}%")
+            if d.trade.n_st > 0:
+                acq_info.append(f"交易{d.trade.n_st}笔")
+            if d.contract.y_ext > 0:
+                acq_info.append(f"续约{d.contract.y_ext}年")
+            if acq_info:
+                print(f"       └─ 引援: {', '.join(acq_info)}")
+    
+    results = run_optimization_loop(
+        config=config,
+        params=params,
+        initial_state=initial_state,
+        engine=engine,
+        scenarios=scenarios,
+        n_months=n_months,
+        problem_name="Problem 2 (Acquisition)",
+        on_month_end=on_month_end,
+        verbose=verbose,
+    )
+    
+    # 输出引援策略摘要
+    print("\n" + "=" * 70)
+    print("  引援策略摘要")
+    print("=" * 70)
+    
+    feasible = [r for r in results if r.is_feasible]
+    if feasible:
+        star_months = sum(1 for r in feasible if r.decision.acquisition.y_star)
+        avg_rookie = sum(r.decision.acquisition.r_rookie for r in feasible) / len(feasible)
+        total_trades = sum(r.decision.trade.n_st for r in feasible)
+        total_extensions = sum(r.decision.contract.y_ext for r in feasible)
         
-    Returns:
-        dict: 运行结果，包含决策和影响
-    """
-    from src.engine.inputs import load_acquisition_inputs
-    from src.engine.output import StrategyReport, save_strategy_report
+        print(f"    引进球星: {star_months} 个月采取行动")
+        print(f"    新秀投入: 平均 {avg_rookie*100:.1f}%")
+        print(f"    短期交易: 共 {total_trades} 笔")
+        print(f"    续约年数: 共 {total_extensions} 年")
     
-    if verbose:
-        print(f"[INFO] 加载数据: {data_dir}")
-    
-    # 加载输入数据
-    inputs = load_acquisition_inputs(data_dir, w_override=w_override)
-    
-    if verbose:
-        print(f"[INFO] 阵容球员数: {len(inputs.roster)}")
-        print(f"[INFO] w* 权重: {inputs.w_star}")
-    
-    # 运行决策引擎
-    from src.engine.engine import run_acquisition_engine
-    result = run_acquisition_engine(inputs, verbose=verbose)
-    
-    # 生成报告
-    report = StrategyReport.from_result(result)
-    
-    # 保存 JSON 输出
-    json_path = output_dir / "acquisition_strategy.json"
-    save_strategy_report(report, json_path, format="json")
-    
-    if verbose:
-        print(f"[INFO] JSON 报告已保存: {json_path}")
-    
-    return {
-        "report_json": str(json_path),
-        "decisions": report.decisions.to_dict(),
-        "impacts": {
-            "profit_delta": report.financial_impact.get("profit_delta", 0.0),
-            "wins_delta": report.competitiveness_impact.get("wins_delta", 0.0),
-            "s_sat_delta": report.competitiveness_impact.get("s_sat_delta", 0.0),
-        },
-    }
+    return results
 
 
 def main():
-    """主入口函数"""
-    args = parse_args()
+    parser = argparse.ArgumentParser(description="NYK-ADMS Problem 2: 球员获取策略")
+    add_common_args(parser)
+    args = parser.parse_args()
     
-    # 确定数据目录
-    if args.demo:
-        data_dir = PROJECT_ROOT / "data" / "demo"
-    elif args.data:
-        data_dir = Path(args.data)
-    else:
-        print("错误: 必须指定 --demo 或 --data 参数")
-        sys.exit(1)
-    
-    # 检查数据目录存在
-    if not data_dir.exists():
-        print(f"错误: 数据目录不存在: {data_dir}")
-        sys.exit(1)
-    
-    # 确定输出目录
-    output_dir = Path(args.output)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    config = ACQUISITION_CONFIG
+    n_months = apply_args_to_config(args, config)
     
     try:
-        result = run_acquisition_strategy(
-            data_dir=data_dir,
-            output_dir=output_dir,
-            w_override=args.w,
-            verbose=args.verbose,
-        )
+        results = run_acquisition_optimization(config, n_months=n_months, verbose=args.verbose if hasattr(args, 'verbose') else True)
         
-        # 打印结果摘要
-        print("\n" + "=" * 60)
-        print("NYK-ADMS 球员获取策略 - 运行完成")
-        print("=" * 60)
-        print(f"JSON 报告: {result['report_json']}")
-
-        print(f"\n决策摘要:")
-        decisions = result['decisions']
-        print(f"  - y_star: {decisions.get('y_star', 'N/A')}")
-        print(f"  - r_rookie: {decisions.get('r_rookie', 'N/A')}")
-        print(f"  - n_st: {decisions.get('n_st', 'N/A')}")
-        print(f"  - y_ext: {decisions.get('y_ext', 'N/A')}")
-        print(f"\n影响评估:")
-        impacts = result['impacts']
-        print(f"  - 利润变化: ${impacts['profit_delta']:.2f}M")
-        print(f"  - 胜场变化: {impacts['wins_delta']:.1f}")
-        print(f"  - 饱和度变化: {impacts['s_sat_delta']:.3f}")
-        print("=" * 60)
+        # 生成图表
+        from src.utils.plot_results import generate_plots_for_results
+        output_dir = "outputs/plots/question_2"
+        plots = generate_plots_for_results(results, output_dir, "Q2 (Acquisition)")
+        print(f"\n图表已保存到: {output_dir}")
+        for name, path in plots.items():
+            print(f"  - {name}: {path}")
         
-    except NotImplementedError as e:
-        print(f"功能未实现: {e}")
-        sys.exit(1)
+        print("\n运行完成!")
     except Exception as e:
-        print(f"运行错误: {e}")
-        if args.verbose:
-            import traceback
-            traceback.print_exc()
+        print(f"\n错误: {e}")
+        import traceback
+        traceback.print_exc()
         sys.exit(1)
 
 

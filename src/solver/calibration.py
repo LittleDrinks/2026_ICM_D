@@ -194,7 +194,8 @@ class WStarSearch:
             staff = compute_staff_effect(
                 coach_score=self.params.configurable.coach_effect,
                 win_rate_recent=state.chemistry.win_rate_recent,
-            )计算绩效 (Perf_t, 用于累积目标)
+            )
+            # 计算绩效 (Perf_t, 用于累积目标)
             # 使用归一化的 TS_adj 或胜场数作为绩效指标
             perf_t = s_sat  # 将竞争力作为绩效代理
             perf_sequence.append(perf_t)
@@ -226,19 +227,7 @@ class WStarSearch:
             gamma=gamma,
             terminal_value=terminal_value,
             perf_scale=100.0,  # 绩效缩放因子
-        
-            # 检查竞争力约束 (Eq. 2) - 这是 w* 校准的主要目标约束
-            if s_sat < self.config.s_sat_threshold:
-                all_feasible = False
-            
-            # 状态更新（使用中位数场景）
-            median_scenario = scenario_set.size // 2
-            state = step_state(
-                state=state,
-                decision=result.decision,
-                params=self.params.fixed,
-                scenario=scenario_set.scenarios[median_scenario],
-            )
+        )
         
         return all_feasible, total_objective, s_sat_history
     

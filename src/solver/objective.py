@@ -146,10 +146,20 @@ def compute_scenario_profit(
     adjusted_state = state.copy()
     adjusted_state.market.market_saturation = adjusted_market
     
-    revenue = compute_total_revenue(adjusted_state, decision, wins)
+    # Task 3: 提取扩军参数 (如果存在)
+    exp_params = getattr(params, 'expansion_params', None)
+    exp_context = getattr(params, 'expansion_context', None)
+    
+    revenue = compute_total_revenue(
+        adjusted_state, 
+        decision, 
+        wins, 
+        expansion_params=exp_params, 
+        expansion_context=exp_context
+    )
     revenue *= (1 + scenario.macro_shock)  # 宏观冲击
     
-    cost = compute_total_cost(adjusted_state, decision)
+    cost = compute_total_cost(adjusted_state, decision, exp_params, exp_context)
     
     profit = revenue - cost
     
@@ -425,7 +435,14 @@ def compute_objective(
     # 终端价值 (Eq. 29) - FR-A04 修复：使用球员 NPV 和正确折现
     terminal_value = 0.0
     if include_terminal and remaining_horizon > 0:
-        terminal_value = compute_terminal_value_npv(state.roster, discount_rate=discount_rate)
+        # Task 3: 提取扩军参数用于选秀风险调整
+        exp_params = getattr(config, 'expansion_params', None)
+        
+        terminal_value = compute_terminal_value_npv(
+            state.roster, 
+            discount_rate=discount_rate, 
+            expansion_params=exp_params
+        )
         monthly_discount = 1 / (1 + discount_rate / 12)
         terminal_discount = monthly_discount ** remaining_horizon
         objective += terminal_discount * terminal_value

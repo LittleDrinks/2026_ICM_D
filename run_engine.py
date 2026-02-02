@@ -1204,7 +1204,16 @@ def main():
     print_config_summary(config)
     
     try:
-        run_optimization(config, n_months=args.months, verbose=True, compact=args.compact)
+        results = run_optimization(config, n_months=args.months, verbose=True, compact=args.compact)
+        
+        # 生成图表
+        from src.utils.plot_results import generate_plots_for_results
+        output_dir = "outputs/plots/question_1"
+        plots = generate_plots_for_results(results, output_dir, "Q1 (Base Optimization)")
+        print(f"\n图表已保存到: {output_dir}")
+        for name, path in plots.items():
+            print(f"  - {name}: {path}")
+        
         print("\n运行完成！")
         
     except Exception as e:

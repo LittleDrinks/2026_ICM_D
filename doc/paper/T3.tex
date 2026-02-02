@@ -1,0 +1,284 @@
+\section{Task 3: League Expansion Shock and Strategy Adjustment}
+
+This task extends the NYK-ADMS decision engine developed in Tasks~1--2 to a
+\emph{league-level structural shock}: the NBA expansion by two franchises in the
+2026--2027 season. Our focus is exclusively on mechanisms that are \emph{introduced
+or structurally altered} by league expansion.
+All league-stationary mechanisms that operate every season---most notably the
+standard NBA rookie draft---are \textbf{not re-modeled in Task~3}, as they are
+already fully embedded in the acquisition and valuation framework of Tasks~1--2.
+
+Importantly, we do not rebuild the model.
+Instead, we introduce a minimal \emph{Expansion Shock Module} that modifies
+(i) competitive outcomes, (ii) cost structures, and (iii) revenue components,
+while keeping all other decision channels unchanged.
+The updated model is solved once to address both sub-questions of Task~3.
+
+\subsection{Expansion Shock State Augmentation}
+
+Let the original state at month $t$ be $S_t$ as defined in Task~1.
+To capture the incremental effects of league expansion, we augment the state with
+a minimal set of expansion-specific variables:
+\[
+S_t^{\text{exp}}
+=
+\big(
+S_t,\;
+N_t,\;
+\mathcal{C}_t,\;
+\Delta D_t,\;
+\chi_t
+\big),
+\]
+where:
+\begin{itemize}
+\item $N_t$ is the total number of league teams ($N_{26/27}=32$ after expansion);
+\item $\mathcal{C}_t$ denotes the league-structure scenario
+(BOS relocation, NYC co-location, or MIN reassigned to the Eastern Conference);
+\item $\Delta D_t$ is the change in the Knicks' average seasonal travel distance
+induced by $\mathcal{C}_t$;
+\item $\chi_t$ captures the competitive-strength adjustment associated with the
+two expansion franchises.
+\end{itemize}
+All other mechanisms---including the annual rookie draft, draft-pick valuation,
+and prospect risk modeling---remain unchanged from Tasks~1--2 and are therefore
+not explicitly included in the expansion state.
+
+\subsection{Weak-Team Assumption for Expansion Franchises}
+
+We assume that the two expansion teams (Las Vegas and Seattle) are weak teams during
+their first two seasons.
+Let $\overline{TS}^{W}$ denote the average team strength of incumbent NBA teams.
+The effective strength of an expansion team in season $y$ is defined as
+\[
+TS^{\text{exp}}_y
+=
+(1-\delta_y)\,\overline{TS}^{W},
+\qquad
+\delta_{26/27}=0.30,\;
+\delta_{27/28}=0.20.
+\]
+This assumption is exogenous, scenario-based, and requires no estimation.
+
+\subsection{Competitive Outcome Adjustment (Wins and Win Rate)}
+
+Let $TS^{NYK}_t$ be the Knicks' adjusted team strength from Task~1, and let
+$\overline{TS}^{opp}_t(\mathcal{C}_t)$ be the average opponent strength in the
+season schedule under scenario $\mathcal{C}_t$, incorporating the weakened
+expansion teams via $TS^{\text{exp}}_y$.
+
+The per-game win probability is modeled as
+\[
+p_{\text{win}}(t)
+=
+\sigma\!\Big(
+\beta_0
++
+\beta_1\big(TS^{NYK}_t-\overline{TS}^{opp}_t(\mathcal{C}_t)\big)
++
+\beta_2 H
+\Big),
+\]
+where $\sigma(x)=1/(1+e^{-x})$, $H\in\{0,1\}$ indicates home games, and we fix
+\[
+\beta_0=0,\quad \beta_1=0.12,\quad \beta_2=0.15.
+\]
+Expected seasonal wins are
+\[
+Wins_t = 82\cdot \mathbb{E}[p_{\text{win}}(t)],
+\]
+which feeds directly into the saturation function $S_{\text{sat}}(Wins_t)$
+used throughout Tasks~1--2.
+
+\subsection{Cost Structure Adjustments}
+
+\subsubsection{Travel and Operational Costs}
+
+Let $D_0$ be the baseline seasonal travel distance and $D(\mathcal{C}_t)$ the
+distance under scenario $\mathcal{C}_t$.
+Travel-induced operational costs are
+\[
+Cost^{travel}_t
+=
+c_D\big(D(\mathcal{C}_t)-D_0\big),
+\qquad
+c_D = \$12{,}000 / 1{,}000\text{ km}.
+\]
+
+\subsubsection{Competition Density and Staff Costs}
+
+Define a competition-density multiplier
+\[
+\Phi^{comp}(\mathcal{C}_t)
+=
+1+\lambda_{comp}
+\frac{N^{near}(\mathcal{C}_t)-N^{near}_0}{N^{near}_0},
+\qquad
+\lambda_{comp}=0.20,
+\]
+where $N^{near}$ counts major competing franchises within a fixed radius
+(e.g.\ 800 km).
+
+Staff and operational costs become
+\[
+Cost^{staff}_t
+=
+Cost^{staff,0}_t\cdot \Phi^{comp}(\mathcal{C}_t),
+\]
+\[
+Cost^{ops}_t
+=
+Cost^{ops,0}_t
+\Big(1+0.05\big(\Phi^{comp}(\mathcal{C}_t)-1\big)\Big)
++
+Cost^{travel}_t.
+\]
+
+\subsection{Revenue Component Adjustments}
+
+We decompose revenue into national TV, local RSN, streaming, gate, merchandise,
+and sponsorship.
+
+\paragraph{National TV.}
+\[
+TV^{nat}_t
+=
+TV^{nat,0}_t
+\Big(1+\xi_{nat}\frac{N_t-N_0}{N_0}\Big),
+\qquad
+\xi_{nat}=0.06.
+\]
+
+\paragraph{Local RSN.}
+\[
+TV^{rsn}_t
+=
+TV^{rsn,0}_t
+\Big(
+1+\xi_{rsn}\Delta S_{\text{sat},t}
+-
+\psi_{rsn}(\Phi^{comp}-1)
+\Big),
+\quad
+\xi_{rsn}=0.50,\;
+\psi_{rsn}=0.35.
+\]
+
+\paragraph{Streaming.}
+\[
+TV^{str}_t
+=
+TV^{str,0}_t
+\Big(
+1+\xi_{str}\frac{N_t-N_0}{N_0}
+-
+\psi_{str}(\Phi^{comp}-1)
+\Big),
+\quad
+\xi_{str}=0.10,\;
+\psi_{str}=0.20.
+\]
+
+\paragraph{Gate Revenue.}
+\[
+Gate_t
+=
+Gate^0_t
+\Big(1+\xi_{gate}\Delta S_{\text{sat},t}\Big)
+\Big(1-\psi_{gate}(\Phi^{comp}-1)\Big),
+\quad
+\xi_{gate}=0.60,\;
+\psi_{gate}=0.15.
+\]
+
+\paragraph{Merchandise.}
+\[
+Merch_t
+=
+Merch^0_t
+\Big(1+\xi_{m}\Delta S_{\text{sat},t}\Big)
+\Big(1+\xi_{story}\tfrac{N_t-N_0}{N_0}\Big),
+\quad
+\xi_{m}=0.45,\;
+\xi_{story}=0.05.
+\]
+
+\paragraph{Sponsorship and Advertising.}
+\[
+Spon_t
+=
+Spon^0_t
+\Big(1+\xi_{s}\Delta S_{\text{sat},t}\Big)
+\Big(1-\psi_{s}(\Phi^{comp}-1)\Big),
+\quad
+\xi_{s}=0.55,\;
+\psi_{s}=0.25.
+\]
+
+Total revenue is
+\[
+Rev_t
+=
+TV^{nat}_t+TV^{rsn}_t+TV^{str}_t
++
+Gate_t+Merch_t+Spon_t
++
+R^{star}_t.
+\]
+
+\subsection{Expansion Draft Risk in the Handshake Engine}
+
+Under the expansion draft, each incumbent team protects $P=8$ players and may
+lose at most one unprotected player.
+For player $i$,
+\[
+\pi_i^{exp}
+=
+\begin{cases}
+0, & i\in \text{Protected},\\
+p_{pick}, & i\notin \text{Protected},
+\end{cases}
+\qquad
+p_{pick}=0.08.
+\]
+The effective roster value becomes
+\[
+V_t^{exp}(\mathcal{R}_t)
+=
+\sum_i (1-\pi_i^{exp})V_i.
+\]
+Accordingly, the incremental value used in the Task~2 handshake constraint is
+\[
+\Delta V_t^{exp}(x)
+=
+V_t^{exp}(\mathcal{R}_t\oplus x)
+-
+V_t^{exp}(\mathcal{R}_t),
+\]
+and all acquisition decisions must satisfy
+\[
+Bid_t(x)\le \Delta V_t^{exp}(x).
+\]
+
+\subsection{Unified Solution and Strategy Output}
+
+For each scenario $\mathcal{C}\in\{\text{BOS},\text{NYC},\text{MIN}\}$,
+the updated RH-SMIP with handshake constraints is solved once,
+producing an expansion-adjusted optimal policy $x^{*,exp}$.
+Strategy changes are reported as
+\[
+\Delta x^{*}_{26/27}(\mathcal{C})
+=
+x^{*,exp}_{26/27}(\mathcal{C})
+-
+x^{*,base}_{26/27},
+\]
+decomposed into ticketing, media, venue/operations, staff investment,
+and acquisition/trade modules.
+
+\paragraph{Managerial Interpretation.}
+The expansion shock alters feasible regions rather than the underlying decision
+logic.
+Weaker expansion teams raise short-run win probabilities, while competition
+density and expansion-draft risk shift optimal strategies toward asset
+protection, roster depth, and diversified revenue channels.

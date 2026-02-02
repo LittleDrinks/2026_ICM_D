@@ -1,0 +1,204 @@
+\section{Task 5: Quantitative Adjustment under Key Player Injury}
+
+This task evaluates how the NYK-ADMS decision engine adjusts optimally when a
+single key player is injured.
+The analysis is conducted strictly on top of the modeling framework developed
+in Tasks~1--2.
+No structural modification of the optimization model is introduced.
+Instead, injury effects are incorporated through deterministic state updates,
+and the rolling-horizon problem is re-solved under multiple injury scenarios.
+
+\subsection{Injury Severity Scenarios}
+
+Let $i^\*$ denote the identified core player.
+We introduce a scalar injury severity factor
+\[
+\delta \in [0,1],
+\]
+which serves as the sole exogenous shock.
+Three discrete and fully specified injury scenarios are evaluated.
+All numerical values are fixed \emph{a priori} and are not calibrated or estimated.
+
+\begin{table}[htbp]
+\centering
+\caption{Deterministic injury severity scenarios and parameter values}
+\label{tab:injury_scenarios}
+\begin{tabular}{ccccc}
+\toprule
+Scenario & $\delta$ & Recovery duration (months)
+& PPS multiplier $\phi_{\mathrm{PPS}}$
+& Pot multiplier $\phi_{\mathrm{Pot}}$ \\
+\midrule
+Light injury     & 0.2 & 1 & 0.9 & 1.0 \\
+Moderate injury  & 0.5 & 3 & 0.6 & 0.8 \\
+Severe injury    & 0.8 & 6 & 0.2 & 0.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The recovery duration determines the number of months during which injury
+adjustments apply.
+After the recovery window, all state variables revert to the baseline update
+rules defined in Task~1.
+
+\subsection{Player-Level State Update (Deterministic)}
+
+For the injured player $i^\*$ and for each month
+$t = 1,\dots,T_{\mathrm{inj}}(\delta)$ within the recovery window, the player-level
+performance indicators are updated deterministically as
+\begin{align}
+\mathrm{PPS}_{i^\*,t}^{\mathrm{inj}}
+&=
+\phi_{\mathrm{PPS}}(\delta)\,
+\mathrm{PPS}_{i^\*,t},
+\label{eq:pps_inj}
+\\
+\mathrm{Pot}_{i^\*,t}^{\mathrm{inj}}
+&=
+\phi_{\mathrm{Pot}}(\delta)\,
+\mathrm{Pot}_{i^\*,t}.
+\label{eq:pot_inj}
+\end{align}
+
+All other players retain their baseline PPS and Pot values.
+No additional player attributes or stochastic injury processes are introduced.
+
+\subsection{Team Strength Adjustment}
+
+Following Task~1, baseline team strength at month $t$ is defined as
+\[
+\mathrm{TS}_t
+=
+\sum_{i} w_i \, \mathrm{PPS}_{i,t},
+\]
+where $w_i \ge 0$ denotes the fixed contribution weight of player $i$.
+
+During the injury period, team strength is updated as
+\begin{align}
+\mathrm{TS}_t^{\mathrm{inj}}
+&=
+\mathrm{TS}_t
+-
+w_{i^\*}\mathrm{PPS}_{i^\*,t}
++
+w_{i^\*}\mathrm{PPS}_{i^\*,t}^{\mathrm{inj}}
+\nonumber\\
+&=
+\mathrm{TS}_t
+-
+w_{i^\*}\bigl(1-\phi_{\mathrm{PPS}}(\delta)\bigr)\mathrm{PPS}_{i^\*,t}.
+\label{eq:ts_inj}
+\end{align}
+
+Let $\mathrm{WinProb}_t = f_{\mathrm{win}}(\mathrm{TS}_t)$ denote the (Task~1)
+win-probability mapping, where $f_{\mathrm{win}}(\cdot)$ is monotone increasing.
+The injury-adjusted win probability is
+\[
+\mathrm{WinProb}_t^{\mathrm{inj}}
+=
+f_{\mathrm{win}}(\mathrm{TS}_t^{\mathrm{inj}}).
+\]
+
+\subsection{Revenue Adjustments (Hard-Coded Business Rules)}
+
+\subsubsection{Ticket Revenue: Guaranteed Decline During Injury Window}
+
+Ticket revenue is assumed to scale proportionally with competitive outlook.
+For all injury severities,
+\begin{equation}
+R^{\mathrm{ticket}}_t(\delta)
+=
+R^{\mathrm{ticket}}_t
+\cdot
+\frac{\mathrm{WinProb}_t^{\mathrm{inj}}}
+{\mathrm{WinProb}_t}.
+\label{eq:ticket_rule}
+\end{equation}
+
+\paragraph{Proposition 1 (Ticket revenue strictly decreases during injury).}
+Assume (i) $w_{i^\*}>0$, (ii) $\mathrm{PPS}_{i^\*,t}>0$ during the injury window,
+and (iii) $f_{\mathrm{win}}(\cdot)$ is strictly increasing.
+Then for any scenario in Table~\ref{tab:injury_scenarios} (all have
+$\phi_{\mathrm{PPS}}(\delta) < 1$), for each month
+$t = 1,\dots,T_{\mathrm{inj}}(\delta)$,
+\begin{equation}
+R^{\mathrm{ticket}}_t(\delta) \;<\; R^{\mathrm{ticket}}_t.
+\label{eq:ticket_strict_drop}
+\end{equation}
+
+\paragraph{Proof (deterministic).}
+From \eqref{eq:ts_inj} and $\phi_{\mathrm{PPS}}(\delta)<1$, we have
+$\mathrm{TS}_t^{\mathrm{inj}} < \mathrm{TS}_t$.
+By strict monotonicity of $f_{\mathrm{win}}$, it follows that
+$\mathrm{WinProb}_t^{\mathrm{inj}} < \mathrm{WinProb}_t$.
+Substituting into \eqref{eq:ticket_rule} yields
+$R^{\mathrm{ticket}}_t(\delta) < R^{\mathrm{ticket}}_t$.
+\hfill$\square$
+
+\subsubsection{Star-Driven Revenue: Unchanged for Light Injury, Reduced Otherwise}
+
+Star-driven revenue is defined, as in Task~1, by
+\[
+R^{\mathrm{star}}_t
+=
+R^{\mathrm{merch}}_t
++
+R^{\mathrm{sponsor}}_t
++
+R^{\mathrm{ads}}_t.
+\]
+
+The injury adjustment follows the required deterministic business rule:
+\begin{equation}
+R^{\mathrm{star}}_t(\delta)
+=
+\begin{cases}
+R^{\mathrm{star}}_t, & \delta = 0.2 \quad (\text{light injury}), \\[6pt]
+(1-\delta)\,R^{\mathrm{star}}_t, & \delta \in \{0.5, 0.8\}
+\quad (\text{moderate/severe injury}).
+\end{cases}
+\label{eq:star_rule}
+\end{equation}
+
+Equation \eqref{eq:star_rule} enforces that (i) light injury leaves merch/sponsor/ads
+unchanged, and (ii) moderate and severe injuries reduce these components
+proportionally, without introducing any additional elasticities or tuning parameters.
+
+\subsubsection{Total Revenue}
+
+Total revenue under injury severity $\delta$ is computed as
+\begin{equation}
+R_t^{\mathrm{inj}}
+=
+R^{\mathrm{ticket}}_t(\delta)
++
+R^{\mathrm{star}}_t(\delta)
++
+R^{\mathrm{baseline}}_t,
+\label{eq:total_rev_inj}
+\end{equation}
+where $R^{\mathrm{baseline}}_t$ includes all league-level and non-player-specific
+revenue components already specified in Task~1 (e.g., national media and
+non-star operational income).
+
+\subsection{Scenario-Based Re-Optimization (Three Runs, Same Engine)}
+
+For each injury scenario in Table~\ref{tab:injury_scenarios}, we update the state
+via \eqref{eq:pps_inj}--\eqref{eq:total_rev_inj} over the corresponding recovery
+duration and re-solve the same rolling-horizon optimization problem from Tasks~1--2.
+Let $x_t^\*(\delta)$ denote the optimal decision vector produced by the engine
+under injury severity $\delta$ at month $t$.
+
+Thus, differences across light/moderate/severe injury cases are generated solely
+by deterministic state perturbations and re-optimization:
+\[
+x_t^\*(0.2),\quad x_t^\*(0.5),\quad x_t^\*(0.8).
+\]
+
+\subsection{Quantitative Implication}
+
+Within this module, all changes in ticket revenue and star-driven revenue are
+fully determined by \eqref{eq:ticket_rule}--\eqref{eq:star_rule}.
+Therefore, management priorities and actions are determined entirely by the
+re-optimized objective under updated state variables, with no discretionary
+overrides.

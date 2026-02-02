@@ -2,7 +2,6 @@
 NYK-ADMS 决策引擎主类
 
 论文章节: Section 7 (Implementation)
-T006, T021: 获取策略引擎实现
 """
 
 from dataclasses import dataclass, field
@@ -11,8 +10,8 @@ import time
 import numpy as np
 
 from src.core.state import State
-from src.core.types import Decision, SolverStatus, AcquisitionDecision, TradeDecision, ContractDecision
-from src.core.params import InputParameters, FixedParameters, ConfigurableParameters
+from src.core.types import Decision, SolverStatus
+from src.core.params import InputParameters, FixedParameters, ConfigurableParameters, ExpansionParameters
 from src.scenarios.generator import ScenarioSet, generate_scenarios
 from src.scenarios.ambiguity import MomentAmbiguitySet
 from src.solver.bundle import ProximalBundleMethod, BundleConfig, grid_search_w
@@ -29,177 +28,17 @@ from src.models.performance import (
 )
 from src.models.finance import compute_total_revenue, compute_total_cost
 
+# 从策略模块导入获取引擎 (T006)
+from src.strategies.acquisition import AcquisitionEngineResult, run_acquisition_engine
 
-# ============================================================================
-# T006: 获取策略引擎结果
-# ============================================================================
-
-@dataclass
-class AcquisitionEngineResult:
-    """
-    获取策略引擎结果 (T006, T022)
-    
-    包含决策引擎的完整输出，用于构建 StrategyReport。
-    """
-    decision: Decision
-    status: str = "OPTIMAL"
-    objective_value: float = 0.0
-    
-    # 球员排名
-    player_rankings: List[Dict[str, Any]] = field(default_factory=list)
-    
-    # 阵容变更
-    roster_changes: List[Dict[str, Any]] = field(default_factory=list)
-    
-    # 财务影响
-    profit_delta: float = 0.0
-    cap_usage: float = 0.0
-    luxury_tax_risk: float = 0.0
-    dead_money: float = 0.0
-    total_salary: float = 0.0
-    
-    # 竞争力影响
-    wins_delta: float = 0.0
-    s_sat_delta: float = 0.0
-    team_strength_delta: float = 0.0
-    chemistry_impact: float = 0.0
-    
-    # 诊断信息
-    solve_time: float = 0.0
-    iterations: int = 0
-
-
-def run_acquisition_engine(
-    inputs: 'AcquisitionInputs',
-    verbose: bool = False,
-) -> AcquisitionEngineResult:
-    """
-    运行获取策略决策引擎 (T006, T021)
-    
-    Args:
-        inputs: AcquisitionInputs 输入数据
-        verbose: 是否显示详细日志
-        
-    Returns:
-        AcquisitionEngineResult: 引擎结果
-    """
-    from src.engine.inputs import AcquisitionInputs
-    
-    start_time = time.time()
-    
-    if verbose:
-        print(f"[Acquisition] 开始决策引擎...")
-        print(f"[Acquisition] 阵容人数: {len(inputs.roster)}")
-        print(f"[Acquisition] w* = {inputs.w_star}")
-    
-    # 计算球员排名 (基于 PPS/薪资 价值比)
-    player_rankings = []
-    total_salary = 0.0
-    for p in inputs.roster:
-        value_score = p.pps / max(p.salary_m, 0.5)  # 避免除以零
-        player_rankings.append({
-            "player_id": p.player_id,
-            "name": p.name,
-            "position": p.position,
-            "pps": p.pps,
-            "expected_minutes": p.expected_minutes,
-            "salary_m": p.salary_m,
-            "value_score": value_score,
-        })
-        total_salary += p.salary_m
-    
-    # 按价值分数排序
-    player_rankings.sort(key=lambda x: x['value_score'], reverse=True)
-    
-    # 计算工资帽使用率
-    cap_data = inputs.salary_cap.get_season(inputs.target_season)
-    salary_cap = cap_data.get('salary_cap_m', 140.0)
-    luxury_tax = cap_data.get('luxury_tax_m', 170.0)
-    cap_usage = total_salary / salary_cap if salary_cap > 0 else 0.0
-    luxury_tax_risk = max(0, (total_salary - luxury_tax) / luxury_tax) if luxury_tax > 0 else 0.0
-    
-    # 简化决策逻辑 (基于团队状态)
-    # 计算团队平均 PPS
-    avg_pps = np.mean([p.pps for p in inputs.roster])
-    
-    # 决定 y_star (引进明星)
-    # 如果有工资帽空间且团队 PPS 较低，考虑引进明星
-    cap_space = inputs.cap_space
-    if cap_space > 30 and avg_pps < 70:
-        y_star = 1.0  # 积极引援
-    elif cap_space > 15 and avg_pps < 75:
-        y_star = 0.5  # 观望
-    else:
-        y_star = 0.0  # 不引援
-    
-    # 决定交易数量
-    # 识别低价值球员（排名后 25%）
-    low_value_players = [p for p in player_rankings if p['value_score'] < np.percentile([x['value_score'] for x in player_rankings], 25)]
-    n_st = min(len(low_value_players), 2)  # 最多交易 2 人
-    
-    # 决定续约
-    # 识别高价值到期球员
-    expiring_players = [p for p in inputs.roster if p.remaining_years <= 1]
-    high_value_expiring = [p for p in expiring_players if p.pps >= 75]
-    y_ext = len(high_value_expiring)
-    
-    # 构建决策
-    decision = Decision(
-        acquisition=AcquisitionDecision(
-            y_star=y_star,
-            r_rookie=0.2 if y_star < 1.0 else 0.1,  # 若不引进明星，多关注新秀
-        ),
-        trade=TradeDecision(
-            n_st=n_st,
-            n_pick_keep=2,
-            n_pick_up=1 if n_st > 0 else 0,
-        ),
-        contract=ContractDecision(
-            y_ext=y_ext,
-            n_min=max(0, 15 - len(inputs.roster)),  # 填充阵容
-            r_bonus=0.1,
-        ),
-    )
-    
-    # 估算影响
-    # 利润影响 (简化)
-    profit_delta = (inputs.w_star * avg_pps / 100) * 10 - total_salary * 0.1
-    
-    # 胜场影响 (简化)
-    wins_baseline = 41  # 0.500 胜率
-    strength_boost = (avg_pps - 65) / 30  # 归一化
-    wins_delta = strength_boost * 10
-    
-    # 化学反应影响
-    chemistry_impact = -0.1 if n_st > 1 else 0.0  # 交易过多会影响化学反应
-    
-    solve_time = time.time() - start_time
-    
-    if verbose:
-        print(f"[Acquisition] 决策完成:")
-        print(f"  - y_star = {y_star}")
-        print(f"  - n_st = {n_st}")
-        print(f"  - y_ext = {y_ext}")
-        print(f"  - 求解时间: {solve_time:.3f}s")
-    
-    return AcquisitionEngineResult(
-        decision=decision,
-        status="OPTIMAL",
-        objective_value=profit_delta + inputs.w_star * wins_delta,
-        player_rankings=player_rankings,
-        roster_changes=[],  # TODO: 填充具体变更
-        profit_delta=profit_delta,
-        cap_usage=cap_usage,
-        luxury_tax_risk=luxury_tax_risk,
-        dead_money=0.0,
-        total_salary=total_salary,
-        wins_delta=wins_delta,
-        s_sat_delta=0.0,
-        team_strength_delta=strength_boost,
-        chemistry_impact=chemistry_impact,
-        solve_time=solve_time,
-        iterations=1,
-    )
+__all__ = [
+    "EngineConfig",
+    "NYKADMSEngine",
+    "create_engine",
+    # Re-export from strategies
+    "AcquisitionEngineResult",
+    "run_acquisition_engine",
+]
 
 
 @dataclass
@@ -284,6 +123,29 @@ class NYKADMSEngine:
             rho_sigma=np.full(n_players, rho_sigma),
         )
     
+    def _initialize_expansion_context(self, params: ExpansionParameters) -> Dict[str, Any]:
+        """
+        初始化扩军上下文 (FR-003, FR-004)
+        
+        计算:
+        1. 差旅距离增量 delta_dist_km
+        2. 竞争密度增量 (N_near)
+        """
+        context = {}
+        
+        # 1. 差旅距离增量 (Estimate: Knicks to Seattle/Vegas)
+        # 假设: 每年增加 ~12,000 km (2个客场之旅 x 往返3000km x 2队)
+        # 这是一个简化估计，实际上应基于日程表生成
+        context['delta_dist_km'] = 12000.0
+        
+        # 2. 竞争密度 (Competition Density)
+        # 假设员工/赞助商竞争是基于全联盟的 (League-wide pool)
+        # N_near_base = 30 -> N_near_new = 32
+        context['n_near_base'] = params.N_0
+        context['n_near_new'] = params.N_0 + params.NEW_TEAMS_COUNT
+        
+        return context
+
     def load_inputs(self, inputs: InputParameters) -> None:
         """
         加载输入参数
@@ -296,6 +158,13 @@ class NYKADMSEngine:
             raise ValueError(f"输入参数验证失败: {errors}")
         
         self.params = inputs
+        
+        # Task 3: 扩军配置注入
+        if inputs.expansion.ENABLED:
+            inputs.configurable.expansion_params = inputs.expansion
+            inputs.configurable.expansion_context = self._initialize_expansion_context(inputs.expansion)
+            if self.config.verbose:
+                print(f"[NYK-ADMS] 扩军模式已启用! (Context: {inputs.configurable.expansion_context})")
         
         # 从输入参数创建 BundleConfig（包含GPU配置）
         bundle_config = BundleConfig(
@@ -475,9 +344,16 @@ class NYKADMSEngine:
         )
         
         # 计算收入和成本
-        revenue = compute_total_revenue(state, decision, wins)
+        # Task 3: 应用扩军参数
+        exp_params = None
+        exp_context = None
+        if self.params.expansion and self.params.expansion.ENABLED:
+            exp_params = self.params.expansion
+            exp_context = getattr(self.params.configurable, 'expansion_context', None)
+
+        revenue = compute_total_revenue(state, decision, wins, expansion_params=exp_params, expansion_context=exp_context)
         revenue *= (1 + scenario.macro_shock)
-        cost = compute_total_cost(state, decision)
+        cost = compute_total_cost(state, decision, exp_params, exp_context)
         
         # 估算月度胜负
         games_per_month = 82 / 12

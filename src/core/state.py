@@ -167,12 +167,16 @@ class MarketState:
     市场/宏观经济状态
     
     Attributes:
-        tv_revenue: 电视转播收入 TV_t ($M)
+        tv_revenue: 全美电视转播收入 ($M) (renamed from generic tv_revenue)
+        rsn_revenue: 地方体育电视网收入 ($M)
+        streaming_revenue: 流媒体版权收入 ($M)
         fan_satisfaction: 球迷满意度 [0, 1]
         market_saturation: 市场饱和度 s_sat [0, 1]
         brand_value: 品牌价值 ($M)
     """
-    tv_revenue: float = 100.0
+    tv_revenue: float = 100.0        # National TV
+    rsn_revenue: float = 50.0        # Local RSN (New in Task 3, default provided)
+    streaming_revenue: float = 10.0  # Streaming (New in Task 3)
     fan_satisfaction: float = 0.7
     market_saturation: float = 0.6
     brand_value: float = 3000.0

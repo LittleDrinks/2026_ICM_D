@@ -1,25 +1,46 @@
 """
 求解器模块: 约束、目标函数和优化算法
 
-包含:
-- constraints.py: 约束函数 (Eq. 17-18, FR-F01~F09)
+重构后的模块结构:
+- constraints/: 约束函数包
+  - cvar.py: CVaR 风险约束 (Eq. 32-33, 37-38)
+  - league.py: 联盟规则约束 (Eq. 35-36)
+  - financial.py: 财务约束 (Eq. 30, 32-34)
+  - manager.py: 约束管理与对偶变量提取
 - objective.py: 目标函数和求解结果
 - bundle.py: Proximal Bundle Method
 - cvxpy_solver.py: CVXPY/HiGHS 求解器封装 (T002)
 """
 
+# Constraints - 从新的包结构导入
 from .constraints import (
+    # CVaR
+    CVaRConstraintResult,
     cvar_main_constraint,
     cvar_aux_constraint,
     cvar_budget_constraint,
+    cvar_value,
+    build_cvar_budget_constraints_cvxpy,
+    # League
     salary_cap_constraint,
     roster_size_constraint,
+    trade_rules_constraint,
+    build_decision_bounds,
+    build_roster_constraints_cvxpy,
+    build_salary_cap_constraints_cvxpy,
+    # Financial
     debt_constraint,
     competitiveness_constraint,
-    build_all_constraints,
-    CVaRConstraintResult,
+    build_liquidity_constraint_cvxpy,
+    build_dscr_constraint_cvxpy,
+    build_competitiveness_constraint_cvxpy,
+    # Manager
     ConstraintDualInfo,
+    build_all_constraints,
+    check_feasibility,
+    extract_dual_variables,
 )
+
 from .objective import (
     SolverResult,
     compute_objective,
@@ -41,17 +62,31 @@ from .cvxpy_solver import (
 )
 
 __all__ = [
-    # Constraints (Eq. 17-18, FR-F01~F09)
+    # Constraints - CVaR
+    "CVaRConstraintResult",
     "cvar_main_constraint",
     "cvar_aux_constraint",
     "cvar_budget_constraint",
+    "cvar_value",
+    "build_cvar_budget_constraints_cvxpy",
+    # Constraints - League
     "salary_cap_constraint",
     "roster_size_constraint",
+    "trade_rules_constraint",
+    "build_decision_bounds",
+    "build_roster_constraints_cvxpy",
+    "build_salary_cap_constraints_cvxpy",
+    # Constraints - Financial
     "debt_constraint",
     "competitiveness_constraint",
-    "build_all_constraints",
-    "CVaRConstraintResult",
+    "build_liquidity_constraint_cvxpy",
+    "build_dscr_constraint_cvxpy",
+    "build_competitiveness_constraint_cvxpy",
+    # Constraints - Manager
     "ConstraintDualInfo",
+    "build_all_constraints",
+    "check_feasibility",
+    "extract_dual_variables",
     # Objective
     "SolverResult",
     "compute_objective",

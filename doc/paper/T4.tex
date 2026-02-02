@@ -1,0 +1,47 @@
+\section{Task 4: One-Page Media Strategy Decision}
+
+Media deals are a major driver of revenue growth and brand development in modern
+professional sports. Rather than treating media presence as a qualitative or external choice,
+we use the NYK-ADMS decision engine from Task~1 to determine whether and under what
+conditions the New York Knicks should adjust their media strategy.
+
+\subsection{Media as an Endogenous Business Lever}
+
+In NYK-ADMS, media presence is modeled as a controllable component of the operational
+decision vector
+\[
+x_{\text{media},t} = \left(r_{\text{stream},t},\, n_{\text{spon},t}\right),
+\]
+where $r_{\text{stream},t}$ denotes the investment intensity in team-controlled digital and
+streaming channels, and $n_{\text{spon},t}$ represents the scale of local and regional
+sponsorship agreements. These variables directly enter the revenue function and are optimized
+jointly with roster, pricing, and contract decisions.
+
+A key structural distinction captured by the model is that media-related revenues are less
+sensitive to short-term performance volatility than gate-dependent income. This allows media
+strategy to function as a stabilizing revenue channel when on-court outcomes are uncertain.
+
+\subsection{Model-Driven Triggers for Strategy Adjustment}
+
+The model does not assume that expanding media presence is always optimal. Instead,
+adjustments arise endogenously from the rolling-horizon optimization through three internal
+signals. First, the profit--performance trade-off parameter $w^\*$ is calibrated to satisfy the
+minimum competitiveness constraint while maximizing long-run franchise value. An increase
+in $w^\*$ indicates a shift toward profit stability. Second, a rising CVaR shadow price signals
+heightened downside risk from injury or performance volatility, reducing the reliability of
+attendance-driven revenue. Third, when projected fan saturation approaches the floor
+$S^{\min}=0.48$, marginal reliance on gate revenue becomes inefficient.
+
+When these conditions occur jointly, the optimal solution increases $r_{\text{stream},t}$ and
+expands sponsorship engagement, reallocating emphasis toward scalable digital media
+channels. When competitive performance is stable and risk is limited, the model maintains a
+balanced media posture.
+
+\subsection{Managerial Implications}
+
+Under baseline conditions, media presence complements on-court success without dominating
+the revenue mix. Under elevated uncertainty or profit-focused regimes, NYK-ADMS prescribes
+a clear shift toward enhanced digital and local media engagement. Importantly, this shift is not
+imposed externally but emerges from the same decision engine governing all other team
+operations. Media expansion therefore acts as a conditional hedge, improving revenue
+stability while preserving long-term franchise value.
